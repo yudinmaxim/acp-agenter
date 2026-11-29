@@ -1,0 +1,33 @@
+# devin-cli inside the container.
+#
+# The host's ~/.local/bin/devin is only a shim: it execs
+# $HOME/.local/share/devin/cli/_versions/current/bin/devin. The base compose
+# mounts ~/.local/bin (so the shim is visible) but NOT the _versions tree, so
+# the child spawn dies with
+#   spawn /home/node/.local/share/devin/cli/_versions/current/bin/devin ENOENT
+#
+# Include this overlay together with the hostrunner overlay:
+#   docker compose -p vpn \
+#     -f docker-compose.yml \
+#     -f docker-compose.vpn.yml \
+#     -f /home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml \
+#     -f /home/maxim/Projects/personal-projects/9router-max-exp/deploy/docker-compose.devin.yml \
+#     up -d 9router-acp
+#
+# One-time host setup:
+#   mkdir -p ~/.local/share/devin-9router-state
+services:
+  9router-acp:
+    environment:
+      # Bypass the ~/.local/bin shim entirely and point at the real binary
+      # inside the mounted _versions tree. Both devin-cli.js (resolveDevinBin)
+      # and the shared ACP resolver (resolveAgentBin) honour this override.
+      CLI_DEVIN_BIN: /home/node/.local/share/devin/cli/_versions/current/bin/devin
+    volumes:
+      # Writable state (sessions.db, logs, locks) isolated from the host devin.
+      - /home/maxim/.local/share/devin-9router-state:/home/node/.local/share/devin
+      # The actual CLI payload, read-only so the container cannot self-update.
+      - /home/maxim/.local/share/devin/cli/_versions:/home/node/.local/share/devin/cli/_versions:ro
+      # `devin auth login` credentials from the host. rw: devin refreshes tokens.
+      - /home/maxim/.local/share/devin/credentials.toml:/home/node/.local/share/devin/credentials.toml
+      - /home/maxim/.config/devin:/home/node/.config/devin

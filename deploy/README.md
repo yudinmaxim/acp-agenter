@@ -67,6 +67,24 @@ Dashboard: `http://127.0.0.1:20130/dashboard` — пароль сгенерир�
   не сработает, обновляйте на хосте); credentials.toml монтируется rw —
   devin обновляет токены
 
+### Готовый overlay для существующего compose
+
+Если контейнер уже поднимается из `docs/contanerization/`, подключите
+`deploy/docker-compose.devin.yml` — он добавляет `CLI_DEVIN_BIN` и недостающие
+mount'ы. Без него `~/.local/bin/devin` виден в контейнере, а настоящий бинарь
+нет, и спавн падает с `spawn .../cli/_versions/current/bin/devin ENOENT`.
+
+```bash
+mkdir -p ~/.local/share/devin-9router-state
+
+docker compose -p vpn \
+  -f docker-compose.yml \
+  -f docker-compose.vpn.yml \
+  -f /home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml \
+  -f /home/maxim/Projects/personal-projects/9router-max-exp/deploy/docker-compose.devin.yml \
+  up -d 9router-acp
+```
+
 ## Как это работает внутри
 
 ```
