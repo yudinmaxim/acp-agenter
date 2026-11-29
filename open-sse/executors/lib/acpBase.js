@@ -62,7 +62,8 @@ import { createAcpClientCore, spawnAcpChild } from "./acpClientCore.js";
 import { ensureAcpAdapter } from "./acpAdapter.js";
 import { acpSessionKey, acquireAcpSession, peekAcpSession, findAcpSession, putAcpSession, markAcpSessionDead } from "./acpSessionPool.js";
 import { resolveConversationKey } from "../../utils/sessionManager.js";
-import { resolveWorkspaceCwd, buildPromptText, extractMessages, extractImageUrls, estimateTokens, agentSpawnCommand } from "./acpCommon.js";
+import { resolveWorkspaceCwd, buildPromptText, extractMessages, extractImageUrls, estimateTokens, agentSpawnCommand, applyAgentSkill, agentSkillReceipt } from "./acpCommon.js";
+import { resolveEnabledAgentSkill } from "@/lib/agentSkills";
 import { stripHistoryForContext } from "../../services/capacityAdapter.js";
 import { getCapabilitiesForModel } from "../../providers/capabilities.js";
 import {
@@ -433,34 +434,39 @@ export async function resolveSpawnPlan({ acp, providerId, proxyOptions, log }) {
   const { exe, envVar, versionsDir, extraDirs } = acp;
 
   const env = { ...process.env, ...(acp.env?.() || acp.env || {}) };
-  if (proxyOptions?.connectionProxyEnabled && proxyOptions.connectionProxyUrl) {
+  const connectionProxyEnabled = Boolean(proxyOptions?.connectionProxyEnabled && proxyOptions.connectionProxyUrl);
+  if (connectionProxyEnabled) {
     env.HTTP_PROXY = proxyOptions.connectionProxyUrl;
     env.HTTPS_PROXY = proxyOptions.connectionProxyUrl;
     env.ALL_PROXY = proxyOptions.connectionProxyUrl;
     if (proxyOptions.connectionNoProxy) env.NO_PROXY = proxyOptions.connectionNoProxy;
-    log?.info?.("ACP_PROXY", JSON.stringify({
-      provider: providerId,
-      enabled: true,
-      poolId: proxyOptions.connectionProxyPoolId || null,
-      strict: proxyOptions.strictProxy === true,
-      protocol: (() => { try { return new URL(proxyOptions.connectionProxyUrl).protocol; } catch { return null; } })(),
-      host: (() => { try { return new URL(proxyOptions.connectionProxyUrl).hostname; } catch { return null; } })(),
-    }));
-  } else {
-    log?.info?.("ACP_PROXY", JSON.stringify({ provider: providerId, enabled: false }));
   }
+  const inheritedProxyUrl = env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy || env.ALL_PROXY || env.all_proxy || null;
+  const effectiveProxyUrl = connectionProxyEnabled ? proxyOptions.connectionProxyUrl : inheritedProxyUrl;
+  let proxyUrl = null;
+  try {
+    if (effectiveProxyUrl) {
+      const parsed = new URL(effectiveProxyUrl);
+      proxyUrl = { protocol: parsed.protocol, host: parsed.hostname, port: parsed.port || null };
+    }
+  } catch {
+    // Do not leak malformed proxy values; the agent still receives its env.
+  }
+  log?.info?.("ACP_PROXY", JSON.stringify({
+    provider: providerId,
+    enabled: Boolean(effectiveProxyUrl),
+    source: connectionProxyEnabled ? "provider" : inheritedProxyUrl ? "environment" : "none",
+    poolId: connectionProxyEnabled ? proxyOptions.connectionProxyPoolId || null : null,
+    strict: connectionProxyEnabled && proxyOptions.strictProxy === true,
+    ...proxyUrl,
+  }));
 
   const proxyTrace = {
-    proxyEnabled: Boolean(proxyOptions?.connectionProxyEnabled && proxyOptions.connectionProxyUrl),
-    proxyPoolId: proxyOptions?.connectionProxyPoolId || null,
-    proxyHost: (() => {
-      try { return proxyOptions?.connectionProxyUrl ? new URL(proxyOptions.connectionProxyUrl).hostname : null; }
-      catch { return null; }
-    })(),
-    proxyPort: (() => {
-      try { return proxyOptions?.connectionProxyUrl ? new URL(proxyOptions.connectionProxyUrl).port || null : null; }
-      catch { return null; }
-    })(),
+    proxyEnabled: Boolean(effectiveProxyUrl),
+    proxySource: connectionProxyEnabled ? "provider" : inheritedProxyUrl ? "environment" : "none",
+    proxyPoolId: connectionProxyEnabled ? proxyOptions.connectionProxyPoolId || null : null,
+    proxyHost: proxyUrl?.host || null,
+    proxyPort: proxyUrl?.port || null,
   };
 
   const bin = acp.adapter
@@ -564,7 +570,10 @@ export class AcpAgentExecutor extends BaseExecutor {
     // Client tools the caller sent — needed for prompt context so the model
     // knows which fields each tool expects (e.g. `read` needs `filePath`).
     const clientTools = Array.isArray(b.tools) ? b.tools.filter(Boolean) : [];
-    const promptText = buildPromptText(messages, clientTools);
+    const basePromptText = buildPromptText(messages, clientTools);
+    const agentSkill = await resolveEnabledAgentSkill(messages);
+    const promptText = applyAgentSkill(basePromptText, agentSkill);
+    if (agentSkill) log?.info?.(tag, `loaded enabled skill: ${agentSkill.id} (${agentSkill.name})`);
     const workspaceCwd = resolveWorkspaceCwd(b);
     const { env, proxyTrace, bin } = await resolveSpawnPlan({
       acp: this.acp,
@@ -760,6 +769,8 @@ export class AcpAgentExecutor extends BaseExecutor {
         let roleEmitted = false;
         let totalText = "";
         let finished = false;
+        let skillReceiptEmitted = false;
+        const skillReceipt = agentSkillReceipt(agentSkill);
 
         const sendRpc = (method, params, beforeSend = null) =>
           core.sendRpc(
@@ -805,9 +816,17 @@ export class AcpAgentExecutor extends BaseExecutor {
           roleEmitted = true;
         };
 
+        const emitSkillReceipt = () => {
+          if (!skillReceipt || skillReceiptEmitted) return;
+          ensureRole();
+          totalText += skillReceipt;
+          chunk({ content: skillReceipt });
+          skillReceiptEmitted = true;
+        };
+
         const emitDelta = (text) => {
           if (!text) return;
-          ensureRole();
+          emitSkillReceipt();
           totalText += text;
           chunk({ content: text });
         };
@@ -876,6 +895,7 @@ export class AcpAgentExecutor extends BaseExecutor {
         const finish = (error, finishReason = "stop", errorCode) => {
           if (finished) return;
           finished = true;
+          emitSkillReceipt();
           acpTrace("finish", {
             provider: providerId,
             pid: child.pid,

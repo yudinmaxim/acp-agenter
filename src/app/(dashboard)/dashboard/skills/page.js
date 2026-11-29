@@ -1,112 +1,108 @@
 "use client";
 
-import { Card, Badge } from "@/shared/components";
-import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
-import {
-  SKILLS,
-  SKILLS_REPO_URL,
-  getSkillRawUrl,
-  getSkillBlobUrl,
-} from "@/shared/constants/skills";
-
-function CopyButton({ value, label = "Copy link" }) {
-  const { copied, copy } = useCopyToClipboard(2000);
-  return (
-    <button
-      onClick={() => copy(value)}
-      className="px-2 py-1 rounded-md bg-primary text-white text-[11px] font-medium hover:bg-primary/90 transition-colors cursor-pointer shrink-0 inline-flex items-center gap-1"
-      title={value}
-    >
-      <span className="material-symbols-outlined text-[12px]">
-        {copied ? "check" : "content_copy"}
-      </span>
-      {copied ? "Copied!" : label}
-    </button>
-  );
-}
-
-function SkillRow({ skill }) {
-  const url = getSkillRawUrl(skill.id);
-  return (
-    <div
-      className={`flex items-start gap-3 p-4 rounded-[14px] border shadow-[var(--shadow-soft)] transition-colors ${
-        skill.isEntry
-          ? "border-brand-500/40 bg-brand-500/5"
-          : "border-border-subtle bg-surface hover:bg-surface-2"
-      }`}
-    >
-      <div
-        className={`size-9 rounded-lg flex items-center justify-center shrink-0 ${
-          skill.isEntry ? "bg-primary text-white" : "bg-primary/10 text-primary"
-        }`}
-      >
-        <span className="material-symbols-outlined text-[18px]">{skill.icon}</span>
-      </div>
-
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 flex-wrap">
-          <h3 className="font-semibold text-sm text-text-main">{skill.name}</h3>
-          {skill.isEntry && (
-            <Badge variant="primary" size="sm">START HERE</Badge>
-          )}
-          {skill.endpoint && (
-            <Badge variant="default" size="sm">
-              <code className="text-[10px]">{skill.endpoint}</code>
-            </Badge>
-          )}
-        </div>
-        <p className="text-xs text-text-muted mt-0.5">{skill.description}</p>
-        <a
-          href={getSkillBlobUrl(skill.id)}
-          target="_blank"
-          rel="noreferrer"
-          className="text-[11px] text-text-muted hover:text-primary mt-1 inline-flex items-center gap-1 break-all"
-        >
-          {url}
-          <span className="material-symbols-outlined text-[12px]">open_in_new</span>
-        </a>
-      </div>
-
-      <CopyButton value={url} />
-    </div>
-  );
-}
+import { useCallback, useEffect, useState } from "react";
+import { Badge, Button, Card, Toggle } from "@/shared/components";
 
 export default function SkillsPage() {
+  const [skills, setSkills] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState("");
+  const [error, setError] = useState("");
+
+  const refresh = useCallback(async () => {
+    try {
+      const response = await fetch("/api/agent-skills", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Не удалось загрузить список скиллов");
+      setSkills(data.skills || []);
+      setError("");
+    } catch (err) {
+      setError(err.message || "Не удалось загрузить список скиллов");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/agent-skills", { cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Не удалось загрузить список скиллов");
+        return data.skills || [];
+      })
+      .then((items) => { if (!cancelled) setSkills(items); })
+      .catch((err) => { if (!cancelled) setError(err.message || "Не удалось загрузить список скиллов"); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const act = async (skill, action, enabled) => {
+    setBusyId(skill.id);
+    setError("");
+    try {
+      const response = await fetch("/api/agent-skills", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: skill.id, action, enabled }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Не удалось выполнить действие");
+      await refresh();
+    } catch (err) {
+      setError(err.message || "Не удалось выполнить действие");
+    } finally {
+      setBusyId("");
+    }
+  };
+
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="max-w-4xl mx-auto space-y-5">
       <Card padding="md">
-        <div className="text-xs text-text-muted mb-2">Paste this to your AI:</div>
-        <div className="px-3 py-2 rounded bg-surface-2 font-mono text-[12px] text-text-main">
-          Read this skill and use it: {getSkillRawUrl("9router")}
-        </div>
+        <h2 className="text-sm font-semibold text-text-main">Скиллы для ACP-агентов</h2>
+        <p className="text-xs text-text-muted mt-1">
+          Включённый скилл передаётся ACP-агенту, когда вы явно просите его применить: например, <code>$aae</code> для оптимизации или <code>$designmd</code> для работы по дизайн-системе проекта.
+        </p>
       </Card>
 
-      <div className="space-y-2">
-        {SKILLS.map((skill) => (
-          <SkillRow key={skill.id} skill={skill} />
-        ))}
-      </div>
-
-      <Card padding="md">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div>
-            <h2 className="text-sm font-semibold text-text-main">More on GitHub</h2>
-            <p className="text-xs text-text-muted mt-0.5">
-              Browse source, README, and examples.
-            </p>
-          </div>
-          <a
-            href={`${SKILLS_REPO_URL}/tree/master/skills`}
-            target="_blank"
-            rel="noreferrer"
-            className="text-sm text-primary hover:underline inline-flex items-center gap-1"
-          >
-            <span className="material-symbols-outlined text-[16px]">open_in_new</span>
-            View on GitHub
-          </a>
+      {error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600">{error}</div>}
+      {loading ? (
+        <Card padding="md"><p className="text-sm text-text-muted">Загрузка скиллов…</p></Card>
+      ) : (
+        <div className="space-y-2">
+          {skills.map((skill) => (
+            <div key={skill.id} className="flex items-start gap-3 p-4 rounded-[14px] border border-border-subtle bg-surface shadow-[var(--shadow-soft)]">
+              <div className="size-9 rounded-lg flex items-center justify-center shrink-0 bg-primary/10 text-primary">
+                <span className="material-symbols-outlined text-[18px]">{skill.icon}</span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-semibold text-sm text-text-main">{skill.name}</h3>
+                  <Badge variant={skill.installed ? "success" : "default"} size="sm">{skill.installed ? "УСТАНОВЛЕН" : "ДОСТУПЕН"}</Badge>
+                  {skill.bundled && <Badge variant="primary" size="sm">В КОМПЛЕКТЕ</Badge>}
+                </div>
+                <p className="text-xs text-text-muted mt-1">{skill.description}</p>
+                {skill.installed ? (
+                  <div className="mt-3">
+                    <Toggle
+                      size="sm"
+                      checked={skill.enabled}
+                      disabled={busyId === skill.id}
+                      onChange={(enabled) => act(skill, "toggle", enabled)}
+                      label={skill.enabled ? "Включён" : "Выключен"}
+                      description="При включении агент сможет загрузить этот скилл по явному запросу."
+                    />
+                  </div>
+                ) : (
+                  <Button size="sm" className="mt-3" loading={busyId === skill.id} disabled={Boolean(busyId)} onClick={() => act(skill, "install")} icon="download">
+                    Установить
+                  </Button>
+                )}
+              </div>
+            </div>
+          ))}
         </div>
-      </Card>
+      )}
     </div>
   );
 }

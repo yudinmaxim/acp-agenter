@@ -20,12 +20,22 @@ import os from "node:os";
 import { AcpAgentExecutor } from "./lib/acpBase.js";
 
 const PROVIDER_ID = "koda-acp";
+const KODA_DEBUG = ["1", "true", "yes", "on"].includes(String(process.env.KODA_ACP_DEBUG || "").toLowerCase());
 
 export class KodaAcpExecutor extends AcpAgentExecutor {
   constructor() {
     super(PROVIDER_ID, {
       exe: "koda",
-      args: ["--acp"],
+      args: ["--acp", ...(KODA_DEBUG ? ["--debug"] : [])],
+      // Koda only enables session/load when KODA_ACP_SESSION_STORE_DIR is set.
+      // 9router does not configure that store, so persisted child ids cannot
+      // be resumed even if a CLI version advertises the method differently.
+      loadSession: false,
+      sessionMode: {
+        method: "session/set_mode",
+        newSessionParam: "modeId",
+        values: { planning: "plan", development: "agent" },
+      },
       envVar: "CLI_KODA_BIN",
       extraDirs: [
         path.join(os.homedir(), ".local", "bin"),

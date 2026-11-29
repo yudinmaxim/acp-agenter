@@ -10,6 +10,9 @@
  * Reuses the ACP client machinery from acpBase.js/acpClientCore.js and
  * the existing executor specs, so there is no protocol duplication.
  */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { spawnAcpChild, createAcpClientCore } from "../executors/lib/acpClientCore.js";
 import { resolveSpawnPlan } from "../executors/lib/acpBase.js";
 import { agentSpawnCommand } from "../executors/lib/acpCommon.js";
@@ -17,6 +20,32 @@ import { collectModelCatalog, currentAgentModel } from "../executors/lib/acpBase
 import { getExecutor } from "../executors/index.js";
 
 const PROTOCOL_VERSION = 1;
+
+/**
+ * The client may request a cwd that does not exist inside the container
+ * (e.g. a host directory that is not bind-mounted). Node's spawn() reports
+ * such failures as `spawn <binary> ENOENT`, so a missing cwd was misdiagnosed
+ * as a missing agent binary. Validate before spawning and fall back to a
+ * real directory; ACP_SPAWN_CWD_FALLBACK lets deployments pin a workspace.
+ */
+function resolveSpawnCwd(cwd) {
+  const candidates = [
+    cwd,
+    process.env.ACP_SPAWN_CWD_FALLBACK,
+    process.cwd(),
+    os.homedir(),
+    os.tmpdir(),
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string" || !candidate.trim()) continue;
+    try {
+      if (path.isAbsolute(candidate) && fs.statSync(candidate).isDirectory()) return candidate;
+    } catch {
+      /* not visible in this container */
+    }
+  }
+  return os.tmpdir();
+}
 
 /**
  * @param {object} options
@@ -32,16 +61,20 @@ export function createChildFactory({ providerId, spec, resolveContext = async ()
    *
    * @param {object} opts
    * @param {string} opts.cwd          workspace directory
-   * @param {Array} opts.mcpServers    MCP servers to register (empty array for now)
+   * @param {Array} opts.mcpServers    MCP servers to register in the child session
    * @param {string} [opts.resumeSessionId]  child session id to resume via session/load
    *        instead of opening a fresh session/new. Agents that support loadSession
    *        (codex-acp does) restore full context; unsupported/failed loads fall
    *        back to session/new transparently.
    * @returns {Promise<ChildHandle>}
    */
-  async function openChild({ cwd, mcpServers, model = "default", resumeSessionId = null }) {
-    const { context = {}, proxyOptions = null } = await resolveContext({ providerId, model, cwd });
-    log("info", `ACP context resolved: ${JSON.stringify({ providerId, model, proxyEnabled: proxyOptions?.connectionProxyEnabled === true })}`);
+  async function openChild({ cwd, mcpServers, model = "default", resumeSessionId = null, executionMode = "development" }) {
+    const spawnCwd = resolveSpawnCwd(cwd);
+    if (spawnCwd !== cwd) {
+      log("warn", `ACP workspace ${cwd} is not visible here; using ${spawnCwd}`);
+    }
+    const { context = {}, proxyOptions = null } = await resolveContext({ providerId, model, cwd: spawnCwd });
+    log("info", `ACP context resolved: ${JSON.stringify({ providerId, model, providerProxyConfigured: proxyOptions?.connectionProxyEnabled === true })}`);
     const { exe, args, envVar, versionsDir, extraDirs, adapter } = spec;
 
     const { env: resolvedEnv, proxyTrace, bin } = await resolveSpawnPlan({
@@ -67,7 +100,7 @@ export function createChildFactory({ providerId, spec, resolveContext = async ()
       cmd,
       args: spawnArgs,
       env,
-      cwd,
+      cwd: spawnCwd,
       shell,
     });
     child.stderr?.on("data", (chunk) => log("debug", `ACP child stderr: ${chunk.toString().trim()}`));
@@ -107,7 +140,7 @@ export function createChildFactory({ providerId, spec, resolveContext = async ()
       const onMessage = (msg) => {
         if (msg.id !== initializeId) return;
         if (msg.error) reject(new Error(msg.error.message || "child initialize failed"));
-        else resolve();
+        else resolve(msg.result || {});
       };
       core.onMessage(onMessage);
     });
@@ -131,13 +164,16 @@ export function createChildFactory({ providerId, spec, resolveContext = async ()
       protocolVersion: PROTOCOL_VERSION,
       clientInfo: { name: "9router", version: "1.0" },
       capabilities: {},
+      clientCapabilities: spec.clientCapabilities || {},
     });
 
     if (!initializeId) throw new Error("failed to send initialize request");
-    await raceSpawn(onceInitialized);
+    const initializeResult = await raceSpawn(onceInitialized);
+    const supportsLoadSession = spec.loadSession !== false
+      && initializeResult?.agentCapabilities?.loadSession === true;
 
-    if (resumeSessionId) {
-      const loadId = core.sendRpc("session/load", { sessionId: resumeSessionId, cwd, mcpServers });
+    if (resumeSessionId && supportsLoadSession) {
+      const loadId = core.sendRpc("session/load", { sessionId: resumeSessionId, cwd: spawnCwd, mcpServers });
       if (loadId) {
         const loadResponse = await raceSpawn(new Promise((resolve) => {
           const onMessage = (msg) => {
@@ -156,11 +192,20 @@ export function createChildFactory({ providerId, spec, resolveContext = async ()
         } else {
           log("warn", `session/load ${resumeSessionId} failed (${loadResponse.error.message || "unknown"}); falling back to session/new`);
         }
+      } else {
+        log("warn", `session/load ${resumeSessionId} could not be sent; falling back to session/new`);
       }
+    } else if (resumeSessionId) {
+      log("info", `agent ${providerId} does not advertise loadSession; opening a fresh child session`);
     }
 
     if (!sessionResult) {
-      sessionNewId = core.sendRpc("session/new", { cwd, mcpServers });
+      const newSessionParams = { cwd: spawnCwd, mcpServers };
+      const nativeMode = spec.sessionMode?.values?.[executionMode];
+      if (nativeMode && spec.sessionMode.newSessionParam) {
+        newSessionParams[spec.sessionMode.newSessionParam] = nativeMode;
+      }
+      sessionNewId = core.sendRpc("session/new", newSessionParams);
 
       if (!sessionNewId) {
         throw new Error("failed to send session/new request");
@@ -175,7 +220,7 @@ export function createChildFactory({ providerId, spec, resolveContext = async ()
       const modelOption = (sessionResult?.configOptions || []).find((option) => option.id === "model" || option.category === "model");
       const supported = (modelOption?.options || []).some((option) => (typeof option === "string" ? option : option.value) === modelId);
       if (supported) {
-        const setModelId = core.sendRpc("session/set_config_option", { sessionId, configId: "model", value: modelId });
+        const setModelId = core.sendRpc("session/set_config_option", { sessionId, configId: modelOption.id, value: modelId });
         await raceSpawn(new Promise((resolve, reject) => {
           const onMessage = (msg) => {
             if (msg.id !== setModelId) return;
@@ -201,6 +246,8 @@ export function createChildFactory({ providerId, spec, resolveContext = async ()
       catalog,
       currentModel,
       configOptions: sessionResult?.configOptions,
+      sessionModes: sessionResult?.modes || null,
+      sessionMode: spec.sessionMode || null,
       sendRpc: core.sendRpc,
       sendRpcRaw: core.sendRpcRaw,
       onMessage: core.onMessage,

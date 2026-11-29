@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { Card, Button, Select, Toggle } from "@/shared/components";
 import { PROVIDERS } from "open-sse/config/providers.js";
-import { getProviderAlias } from "@/shared/constants/providers";
 import AcpAgentCard from "../providers/[id]/AcpAgentCard";
 
 // Every provider that spawns a local agent over ACP. Keyed off the registry's
@@ -57,14 +56,16 @@ export default function AcpPermissionsClient() {
         if (cancelled) return;
         setDefaults(data.defaults || {});
         setProviders(data.providers || []);
-        const checks = await Promise.all(ACP_PROVIDERS.map(async (providerId) => {
+        const settingsRes = await fetch("/api/settings", { cache: "no-store" });
+        const routerSettings = settingsRes.ok ? await settingsRes.json() : {};
+        const disabledProviders = new Set((routerSettings.disabledProviders || []).map((id) => String(id).toLowerCase()));
+        const checks = await Promise.all(ACP_PROVIDERS.filter((id) => !disabledProviders.has(id.toLowerCase())).map(async (providerId) => {
           try {
             const response = await fetch(`/api/acp-agents/${encodeURIComponent(providerId)}`, { cache: "no-store" });
             if (!response.ok) return null;
             const agent = await response.json();
-            if (!agent?.installed || !agent.catalog?.models?.length) return null;
-            const disabled = await fetch(`/api/models/disabled?providerAlias=${encodeURIComponent(getProviderAlias(providerId))}`, { cache: "no-store" }).then((r) => r.ok ? r.json() : { ids: [] });
-            return agent.catalog.models.some((model) => !disabled.ids?.includes(model.id)) ? providerId : null;
+            if (!agent?.installed) return null;
+            return providerId;
           } catch { return null; }
         }));
         setAvailableProviders(checks.filter(Boolean));

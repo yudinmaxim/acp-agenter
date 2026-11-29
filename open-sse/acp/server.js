@@ -24,6 +24,7 @@ import { createShadowTranscript } from "./transcript.js";
 import { getAcpDialogueById, getAcpDialogues, upsertAcpDialogue, deleteAcpDialogue } from "../../src/lib/db/repos/acpDialoguesRepo.js";
 import { trackPendingRequest, saveRequestUsage } from "../../src/lib/usageDb.js";
 import { makeKv } from "../../src/lib/db/helpers/kvStore.js";
+import { agentSkillReceipt, applyAgentSkill } from "../executors/lib/acpCommon.js";
 
 // In-flight prompts are mirrored into the shared kv store: the dashboard's
 // pending-request map is per-process memory, and this server usually runs
@@ -140,6 +141,61 @@ function buildContextPrefix(entries) {
   );
 }
 
+const EXECUTION_MODES = new Set(["planning", "development"]);
+
+function modeInstruction(mode) {
+  if (mode === "planning") {
+    return "[9Router execution mode: Planning] Analyze the request and relevant project context, then provide a concise actionable plan. Do not edit files or run commands that change project state. Wait for an explicit implementation request.";
+  }
+  return "[9Router execution mode: Development] Carry out the requested implementation in the project, using available tools as appropriate, and summarize the changes.";
+}
+
+function matchingModeValue(option, mode) {
+  const choices = (option?.options || []).map((entry) => typeof entry === "string" ? entry : entry?.value).filter(Boolean);
+  const pattern = mode === "planning" ? /plan|planning|architect|read.?only/i : /agent|develop|code|build|default|edit/i;
+  return choices.find((value) => pattern.test(String(value))) || null;
+}
+
+function childModeRequest(child, mode) {
+  const configured = child?.sessionMode?.values?.[mode];
+  if (configured) {
+    const config = child.sessionMode;
+    return { method: config.method || "session/set_mode", params: { sessionId: child.sessionId, [config.param || "modeId"]: configured } };
+  }
+  const modes = child?.sessionModes?.availableModes || [];
+  const modePattern = mode === "planning" ? /plan|planning|architect/i : /agent|develop|code|build|default|edit/i;
+  const nativeMode = modes.find((entry) => modePattern.test(`${entry.id || ""} ${entry.name || ""}`));
+  if (nativeMode?.id) return { method: "session/set_mode", params: { sessionId: child.sessionId, modeId: nativeMode.id } };
+  const option = (child?.configOptions || []).find((entry) => entry.id === "mode" || entry.category === "mode");
+  const value = matchingModeValue(option, mode);
+  if (option?.id && value) {
+    return { method: "session/set_config_option", params: { sessionId: child.sessionId, configId: option.id, value } };
+  }
+  return null;
+}
+
+async function setChildExecutionMode(child, mode) {
+  const request = childModeRequest(child, mode);
+  if (!request || typeof child?.sendRpc !== "function" || typeof child?.onMessage !== "function") return false;
+  let responseId;
+  let unsubscribe;
+  const response = new Promise((resolve, reject) => {
+    unsubscribe = child.onMessage((message) => {
+      if (message.id !== responseId) return;
+      unsubscribe?.();
+      if (message.error) reject(new Error(message.error.message || "agent rejected execution mode"));
+      else resolve(true);
+    });
+  });
+  responseId = child.sendRpc(request.method, request.params);
+  if (!responseId) {
+    unsubscribe?.();
+    return false;
+  }
+  await response;
+  return true;
+}
+
 /**
  * @param {object} deps
  * @param {(frame: object) => void} deps.write            emit one outbound JSON-RPC frame (object, not a line)
@@ -151,7 +207,7 @@ function buildContextPrefix(entries) {
  * @param {(level: string, msg: string) => void} [deps.log] server-side logging (must go to stderr)
  * @param {object} [deps.clientInfo]            name/version echoed into initialize
  */
-export function createAcpServer({ write, openChild, modelCatalog, modelOptions, extraOptions: extraOptionsBuilder, log = () => {}, clientInfo = {} }) {
+export function createAcpServer({ write, openChild, modelCatalog, modelOptions, extraOptions: extraOptionsBuilder, resolveSkill, log = () => {}, clientInfo = {} }) {
   // zedSessionId → { provider, currentModel, childSessionId, child, transcript, cwd }
   const dialogues = new Map();
   const childRequests = new Map();
@@ -166,6 +222,9 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       transcript: dialogue.transcript.getAll(),
       childSessions: dialogue.childSessions,
       history: dialogue.history || [],
+      skillId: dialogue.skillId || "none",
+      appliedSkills: dialogue.appliedSkills || [],
+      executionMode: dialogue.executionMode || "development",
     });
   }
 
@@ -225,10 +284,43 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     return JSON.stringify(msg).slice(0, 2000);
   }
 
+  function summarizeChildUpdate(update) {
+    if (!update || typeof update !== "object") return { shape: typeof update };
+    const content = update.content;
+    const contentBlocks = Array.isArray(content) ? content : content ? [content] : [];
+    return {
+      sessionUpdate: update.sessionUpdate || null,
+      contentType: Array.isArray(content) ? "array" : typeof content,
+      blockTypes: contentBlocks.map((block) => block?.type || typeof block).slice(0, 8),
+      textLengths: contentBlocks
+        .filter((block) => typeof block?.text === "string")
+        .map((block) => block.text.length)
+        .slice(0, 8),
+      hasMeta: Boolean(update._meta),
+    };
+  }
+
+  function extractAcpText(content) {
+    if (typeof content === "string") return content;
+    if (Array.isArray(content)) {
+      return content.map((block) => typeof block?.text === "string" ? block.text : "").join("");
+    }
+    return typeof content?.text === "string" ? content.text : "";
+  }
+
   const send = (obj) => write(obj);
   const reply = (id, result) => send({ jsonrpc: "2.0", id, result });
   const fail = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, message } });
   const respondToChild = (dialogue, id, result) => dialogue.child?.sendRpcRaw?.({ jsonrpc: "2.0", id, result });
+  const buildExtraOptions = async (...args) => {
+    if (!extraOptionsBuilder) return [];
+    try {
+      return (await extraOptionsBuilder(...args)) || [];
+    } catch (err) {
+      log("warn", `ACP extra options unavailable: ${err?.message || err}`);
+      return [];
+    }
+  };
 
   // ─── Per-provider child cache (M4 provider switching) ─────────────
   //
@@ -359,9 +451,18 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     // restore full context from it. Unsupported agents fall back to
     // session/new inside the factory.
     const resumeSessionId = dialogue.childSessions?.[dialogue.provider]?.childSessionId || null;
-    const child = await openChild({ cwd: dialogue.cwd, mcpServers: [], model, resumeSessionId });
+    const executionMode = dialogue.executionMode || "development";
+    const child = await openChild({ cwd: dialogue.cwd, mcpServers: [], model, resumeSessionId, executionMode });
     if (!child?.sessionId) throw new Error(`target ACP provider ${dialogue.provider} failed to create session`);
     dialogue.child = child;
+    dialogue.executionModeNative = Boolean(child.sessionMode?.values?.[executionMode]);
+    if (!dialogue.executionModeNative) {
+      try {
+        dialogue.executionModeNative = await setChildExecutionMode(child, executionMode);
+      } catch (err) {
+        log("warn", `agent ${dialogue.provider} rejected native execution mode: ${err?.message || err}`);
+      }
+    }
     dialogue.provider = child.provider || dialogue.provider;
     dialogue.childSessionId = child.sessionId;
     if (child.currentModel) dialogue.currentModel = child.currentModel;
@@ -400,13 +501,14 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     clientCapabilities = params?.clientCapabilities || {};
     const catalog = modelCatalog ? await modelCatalog() : [];
     log("info", `initialize catalog models=${catalog.length} ids=${catalog.map((entry) => entry.modelId ?? entry.id).join(",")}`);
+    const extraOptions = await buildExtraOptions([], catalog, "", { skillId: "none" });
     reply(id, {
       protocolVersion: PROTOCOL_VERSION,
       agentCapabilities: AGENT_CAPABILITIES,
       authMethods: [],
       ...(clientInfo.name ? { agentInfo: clientInfo } : {}),
       models: { availableModels: catalog.map(toModelEntry) },
-      configOptions: [modelOptions ? modelOptions([], catalog) : { id: "model", category: "model", type: "select", name: "Model", currentValue: catalog[0]?.modelId || "", options: catalog.map((entry) => ({ value: entry.modelId ?? entry.id, name: entry.name ?? entry.modelId ?? entry.id })) }],
+      configOptions: [modelOptions ? modelOptions([], catalog) : { id: "model", category: "model", type: "select", name: "Model", currentValue: catalog[0]?.modelId || "", options: catalog.map((entry) => ({ value: entry.modelId ?? entry.id, name: entry.name ?? entry.modelId ?? entry.id })) }, ...extraOptions],
     });
   }
 
@@ -415,15 +517,16 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     if (!cwd) return fail(id, INVALID_PARAMS, "session/new requires a cwd");
     const mcpServers = Array.isArray(params?.mcpServers) ? params.mcpServers : [];
     const requestedModel = typeof params?.model === "string" ? params.model : undefined;
+    const executionMode = EXECUTION_MODES.has(params?.executionMode) ? params.executionMode : "development";
     let child;
     try {
-      child = await openChild({ cwd, mcpServers, model: requestedModel });
+      child = await openChild({ cwd, mcpServers, model: requestedModel, executionMode });
     } catch (err) {
       log("error", `session/new openChild failed: ${err?.message || err}`);
       return fail(id, INTERNAL_ERROR, `failed to open agent session: ${err?.message || err}`);
     }
     const zedSessionId = randomUUID();
-    dialogues.set(zedSessionId, {
+    const dialogue = {
       provider: child.provider || "",
       connectionId: child.connectionId || null,
       currentModel: child.currentModel || "",
@@ -433,11 +536,23 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       transcript: createShadowTranscript(),
       promptInFlight: false,
       configOptions: [],
+      skillId: "none",
+      appliedSkills: [],
+      executionMode,
+      executionModeNative: Boolean(child.sessionMode?.values?.[executionMode]),
       children: new Map(),
       childSessions: {},
       history: [],
-    });
-    await persist(zedSessionId, dialogues.get(zedSessionId));
+    };
+    if (!dialogue.executionModeNative) {
+      try {
+        dialogue.executionModeNative = await setChildExecutionMode(child, executionMode);
+      } catch (err) {
+        log("warn", `agent ${dialogue.provider} rejected native execution mode ${executionMode}: ${err?.message || err}`);
+      }
+    }
+    dialogues.set(zedSessionId, dialogue);
+    await persist(zedSessionId, dialogue);
     log("info", `session/new ${zedSessionId} → child ${child.provider}/${child.sessionId}`);
     const sharedCatalog = modelCatalog ? await modelCatalog() : child.catalog;
     // ACP model IDs must use slash-qualified provider/model form for Zed picker compatibility.
@@ -445,7 +560,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     log("info", `session/new catalog models=${Array.isArray(sharedCatalog) ? sharedCatalog.length : 0}`);
     const rawModelOptions = modelOptions ? modelOptions(child.configOptions || [], sharedCatalog) : { id: "model", category: "model", type: "select", name: "Model", currentValue: sharedCatalog[0]?.modelId || "", options: sharedCatalog.map((entry) => ({ value: entry.modelId ?? entry.id, name: entry.name ?? entry.modelId ?? entry.id })) };
     const sharedModelOptions = Array.isArray(rawModelOptions) ? rawModelOptions[0] : rawModelOptions;
-    const extraOptions = extraOptionsBuilder ? extraOptionsBuilder(child.configOptions || [], sharedCatalog, child.provider || "") : [];
+    const extraOptions = await buildExtraOptions(child.configOptions || [], sharedCatalog, child.provider || "", dialogue);
     log("info", `session/new config model options=${sharedModelOptions?.options?.length || 0} extras=${extraOptions.length} ids=${(sharedModelOptions?.options || []).slice(0, 3).map((option) => option.value).join(",")}`);
     reply(id, {
       sessionId: zedSessionId,
@@ -472,6 +587,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     } catch (err) {
       return fail(id, INTERNAL_ERROR, `failed to (re)open child session: ${err?.message || err}`);
     }
+    const { child, childSessionId, transcript } = dialogue;
 
     // Merge the history tail this child has not seen into the prompt itself
     // as a context prefix — a provider switch then costs zero extra model
@@ -491,7 +607,24 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       }
     }
 
-    const { child, childSessionId, transcript } = dialogue;
+    let selectedSkill = null;
+    let skillKey = null;
+    let shouldInjectSkill = false;
+    if (dialogue.skillId && dialogue.skillId !== "none") {
+      selectedSkill = resolveSkill ? await resolveSkill(dialogue.skillId) : null;
+      if (!selectedSkill) return fail(id, INVALID_PARAMS, `selected 9Router skill is unavailable: ${dialogue.skillId}`);
+      skillKey = `${dialogue.provider}:${childSessionId}:${selectedSkill.id}`;
+      shouldInjectSkill = !(dialogue.appliedSkills || []).includes(skillKey);
+      if (shouldInjectSkill) {
+        effectivePrompt = [{ type: "text", text: applyAgentSkill("", selectedSkill) }, ...effectivePrompt];
+        dialogue.appliedSkills = [...(dialogue.appliedSkills || []), skillKey];
+      }
+    }
+
+    if (!dialogue.executionModeNative) {
+      effectivePrompt = [{ type: "text", text: `${modeInstruction(dialogue.executionMode || "development")}\n\n` }, ...effectivePrompt];
+    }
+
     if (dialogue.promptInFlight) return fail(id, INVALID_PARAMS, "session/prompt already in progress");
     dialogue.promptInFlight = true;
     const userText = extractPromptText(prompt);
@@ -502,13 +635,20 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     const activityKey = `${sessionId}:${String(id)}`;
     acpActivity.set(activityKey, ACP_ACTIVITY_VALUE(dialogue.provider, accountingModel, sessionId)).catch(() => {});
     let promptResult = null;
+    let promptError = null;
     let stopReason = null;
     let promptUsage = null;
+
+    log("info", `session/prompt started provider=${dialogue.provider} model=${accountingModel} promptBlocks=${effectivePrompt.length}`);
 
     let unsubscribePrompt = null;
     const onceResult = new Promise((resolve) => {
       const handler = (msg) => {
-        log("debug", `child message provider=${dialogue.provider} ${logPayload(msg)}`);
+        if (msg.error) {
+          log("error", `child RPC error provider=${dialogue.provider} id=${msg.id ?? "unknown"} code=${msg.error.code ?? "unknown"} message=${String(msg.error.message || "unknown").slice(0, 240)}`);
+        } else if (msg.method && msg.method !== "session/update") {
+          log("debug", `child request provider=${dialogue.provider} method=${msg.method}`);
+        }
         if (msg.method && msg.id !== undefined && msg.id !== null) {
           childRequests.set(msg.id, dialogue);
           const paramsOut = { ...(msg.params || {}), sessionId };
@@ -523,10 +663,21 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
         }
         if (msg.method === "session/update") {
           const update = msg.params?.update || msg.params;
-          log("debug", `child session/update provider=${dialogue.provider} update=${JSON.stringify(slimUpdateForLog(update)).slice(0, 1000)}`);
+          log("debug", `child session/update provider=${dialogue.provider} details=${JSON.stringify(summarizeChildUpdate(update))}`);
           if (update) {
-            if (update.sessionUpdate === "agent_message_chunk" && typeof update.content?.text === "string") {
-              assistantText += update.content.text;
+            let visibleUpdate = update;
+            if (update.sessionUpdate === "agent_message_chunk") {
+              const chunkText = extractAcpText(update.content);
+              if (!chunkText && update.content != null) {
+                log("warn", `empty or unsupported agent_message_chunk provider=${dialogue.provider} contentType=${Array.isArray(update.content) ? "array" : typeof update.content}`);
+              }
+              if (chunkText) {
+              const receipt = shouldInjectSkill ? agentSkillReceipt(selectedSkill) : "";
+              const text = `${receipt}${chunkText}`;
+              visibleUpdate = { ...update, content: { type: "text", text } };
+              assistantText += text;
+              shouldInjectSkill = false;
+              }
             }
             const output = update._meta?.terminal_output_delta;
             const rawInput = update.rawInput;
@@ -536,14 +687,22 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
             const content = output
               ? [{ type: "terminal", terminalId: output.terminal_id }]
               : rawInput
-                ? [...(Array.isArray(update.content) ? update.content : []), ...rawContent]
-                : update.content;
-            const normalized = content && content !== update.content ? { ...update, content } : update;
+                ? [...(Array.isArray(visibleUpdate.content) ? visibleUpdate.content : []), ...rawContent]
+                : visibleUpdate.content;
+            const normalized = content && content !== visibleUpdate.content
+              ? { ...visibleUpdate, content }
+              : visibleUpdate;
             transcript.add(normalized);
             schedulePersist(sessionId, dialogue);
             sendNotification("session/update", { sessionId, update: normalized });
           }
         } else if (msg.id === promptResult) {
+          if (msg.error) {
+            promptError = msg.error;
+            unsubscribePrompt?.();
+            resolve();
+            return;
+          }
           stopReason = ["end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled"].includes(msg.result?.stopReason)
             ? msg.result.stopReason
             : "end_turn";
@@ -558,6 +717,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     promptResult = child.sendRpc("session/prompt", { sessionId: childSessionId, prompt: effectivePrompt });
 
     if (!promptResult) {
+      if (skillKey && shouldInjectSkill) dialogue.appliedSkills = dialogue.appliedSkills.filter((key) => key !== skillKey);
       unsubscribePrompt?.();
       dialogue.promptInFlight = false;
       acpActivity.remove(activityKey).catch(() => {});
@@ -566,6 +726,9 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
 
     try {
       await onceResult;
+      if (promptError) {
+        return fail(id, INTERNAL_ERROR, `ACP child prompt failed (${promptError.code ?? "unknown"}): ${String(promptError.message || "unknown error").slice(0, 240)}`);
+      }
       const assistantReply = assistantText.trim();
       if (assistantReply) pushHistory(dialogue, { role: "assistant", text: assistantReply.slice(0, ASSISTANT_ENTRY_MAX_CHARS) });
       // The child saw the merged prefix plus this whole exchange natively —
@@ -574,6 +737,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       cancelScheduledPersist(dialogue);
       persist(sessionId, dialogue).catch((err) => log("error", `dialogue persistence failed: ${err?.message || err}`));
       reply(id, { stopReason });
+      log("info", `session/prompt completed provider=${dialogue.provider} stopReason=${stopReason || "unknown"} assistantChars=${assistantText.length}`);
     } finally {
       const status = stopReason === "end_turn" ? "200 OK" : "FAILED 502";
       trackPendingRequest(accountingModel, dialogue.provider, dialogue.connectionId, false, status !== "200 OK");
@@ -597,7 +761,19 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     if (!stored) return fail(id, INVALID_PARAMS, "session not found");
     const transcript = createShadowTranscript();
     for (const update of stored.transcript || []) transcript.add(update);
-    const dialogue = { ...stored, child: null, childSessionId: null, transcript, promptInFlight: false, children: new Map(), childSessions: stored.childSessions || {} };
+    const dialogue = {
+      ...stored,
+      child: null,
+      childSessionId: null,
+      transcript,
+      promptInFlight: false,
+      children: new Map(),
+      childSessions: stored.childSessions || {},
+      skillId: typeof stored.skillId === "string" ? stored.skillId : "none",
+      appliedSkills: Array.isArray(stored.appliedSkills) ? stored.appliedSkills : [],
+      executionMode: EXECUTION_MODES.has(stored.executionMode) ? stored.executionMode : "development",
+      executionModeNative: false,
+    };
     dialogues.set(sessionId, dialogue);
     for (const update of transcript.getAll()) sendNotification("session/update", { sessionId, update });
     // Zed rebuilds the model picker from the session response — a bare {}
@@ -627,7 +803,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       : { id: "model", category: "model", type: "select", name: "Model", currentValue: currentModel, options: sharedCatalog.map((entry) => ({ value: entry.modelId ?? entry.id, name: entry.name ?? entry.modelId ?? entry.id })) };
     const sharedModelOptions = Array.isArray(rawModelOptions) ? rawModelOptions[0] : rawModelOptions;
     if (currentModel) sharedModelOptions.currentValue = currentModel;
-    const extraOptions = extraOptionsBuilder ? extraOptionsBuilder(stored.configOptions || [], sharedCatalog, stored.provider || "") : [];
+    const extraOptions = await buildExtraOptions(stored.configOptions || [], sharedCatalog, stored.provider || "", dialogue);
     dialogue.configOptions = [sharedModelOptions, ...extraOptions];
     reply(id, {
       sessionId,
@@ -646,6 +822,38 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     }
     const dialogue = dialogues.get(sessionId);
     if (!dialogue) return fail(id, INVALID_PARAMS, "session not found");
+
+    if (configId === "9router_execution_mode") {
+      if (!EXECUTION_MODES.has(value)) return fail(id, INVALID_PARAMS, `unsupported 9Router execution mode: ${value}`);
+      dialogue.executionMode = value;
+      dialogue.executionModeNative = false;
+      if (dialogue.child) {
+        try {
+          dialogue.executionModeNative = Boolean(dialogue.child.sessionMode?.values?.[value]);
+          if (!dialogue.executionModeNative) dialogue.executionModeNative = await setChildExecutionMode(dialogue.child, value);
+        } catch (err) {
+          log("warn", `agent ${dialogue.provider} rejected native execution mode ${value}: ${err?.message || err}`);
+        }
+      }
+      dialogue.configOptions = (dialogue.configOptions || []).map((option) =>
+        option.id === "9router_execution_mode" ? { ...option, currentValue: value } : option
+      );
+      await persist(sessionId, dialogue);
+      return reply(id, { configOptions: dialogue.configOptions });
+    }
+
+    if (configId === "9router_skill") {
+      if (typeof value !== "string") return fail(id, INVALID_PARAMS, "skill value must be a string");
+      if (value !== "none" && !(await resolveSkill?.(value))) {
+        return fail(id, INVALID_PARAMS, `9Router skill is not enabled: ${value}`);
+      }
+      dialogue.skillId = value;
+      dialogue.configOptions = (dialogue.configOptions || []).map((option) =>
+        option.id === "9router_skill" ? { ...option, currentValue: value } : option
+      );
+      await persist(sessionId, dialogue);
+      return reply(id, { configOptions: dialogue.configOptions });
+    }
 
     if (!dialogue.child) {
       // Fresh session/load leaves the child lazy — it only spawns on the
@@ -698,15 +906,33 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
             dialogue.childSessionId = cached.childSessionId;
             dialogue.provider = provider;
             dialogue.currentModel = cached.currentModel;
+            const executionMode = dialogue.executionMode || "development";
+            dialogue.executionModeNative = Boolean(cached.child?.sessionMode?.values?.[executionMode]);
+            if (!dialogue.executionModeNative) {
+              try {
+                dialogue.executionModeNative = await setChildExecutionMode(cached.child, executionMode);
+              } catch (err) {
+                log("warn", `agent ${provider} rejected native execution mode ${executionMode}: ${err?.message || err}`);
+              }
+            }
             log("info", `switch reuses live child ${provider}/${dialogue.childSessionId} (context preserved)`);
           } else {
             const resumeSessionId = dialogue.childSessions?.[provider]?.childSessionId || null;
-            const nextChild = await openChild({ cwd: dialogue.cwd, mcpServers: [], model: value, resumeSessionId });
+            const executionMode = dialogue.executionMode || "development";
+            const nextChild = await openChild({ cwd: dialogue.cwd, mcpServers: [], model: value, resumeSessionId, executionMode });
             if (!nextChild?.sessionId) throw new Error(`target ACP provider ${provider} failed to create session`);
             dialogue.child = nextChild;
             dialogue.provider = nextChild.provider || provider;
             dialogue.childSessionId = nextChild.sessionId;
             dialogue.currentModel = childModel;
+            dialogue.executionModeNative = Boolean(nextChild.sessionMode?.values?.[executionMode]);
+            if (!dialogue.executionModeNative) {
+              try {
+                dialogue.executionModeNative = await setChildExecutionMode(nextChild, executionMode);
+              } catch (err) {
+                log("warn", `agent ${dialogue.provider} rejected native execution mode ${executionMode}: ${err?.message || err}`);
+              }
+            }
             cacheChild(dialogue, {
               provider: dialogue.provider,
               child: nextChild,

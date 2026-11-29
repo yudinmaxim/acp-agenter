@@ -36,7 +36,14 @@ export async function upsertAcpDialogue(dialogue) {
     cwd: dialogue.cwd || null,
     provider: dialogue.provider || null,
     currentModel: dialogue.currentModel || null,
-    data: stringifyJson({ transcript: dialogue.transcript || [], childSessions: dialogue.childSessions || {}, history: dialogue.history || [] }),
+    data: stringifyJson({
+      transcript: dialogue.transcript || [],
+      childSessions: dialogue.childSessions || {},
+      history: dialogue.history || [],
+      skillId: dialogue.skillId || "none",
+      appliedSkills: dialogue.appliedSkills || [],
+      executionMode: dialogue.executionMode || "development",
+    }),
     createdAt: existing?.createdAt || dialogue.createdAt || now,
     updatedAt: now,
   };

@@ -365,8 +365,10 @@ export async function buildModelsList(kindFilter, options = {}) {
   // the provider page. Only agents with an explicit choice are consulted; the
   // rest keep serving their static registry list untouched.
   const acpEnabledModels = {};
+  let acpAgentSettings = {};
   try {
     const acpSettings = await getAllAcpAgentSettings();
+    acpAgentSettings = acpSettings;
     for (const providerId of Object.keys(PROVIDERS)) {
       const entry = acpSettings[providerId] || {};
       const configured = Array.isArray(entry.enabledModels) ? entry.enabledModels : null;
@@ -450,6 +452,7 @@ export async function buildModelsList(kindFilter, options = {}) {
     for (const [alias, providerModels] of Object.entries(PROVIDER_MODELS)) {
       const providerId = ALIAS_TO_PROVIDER_ID[alias] || alias;
       if (isProviderDisabled(providerId) || isProviderDisabled(alias)) continue;
+      if (PROVIDERS[providerId]?.localAgent && acpAgentSettings[providerId]?.enabled === false) continue;
       if (!providerMatchesKinds(providerId, kindFilter)) continue;
       for (const model of providerModels) {
         if (!kindFilter.includes(modelKind(model))) continue;
@@ -482,6 +485,7 @@ export async function buildModelsList(kindFilter, options = {}) {
   } else {
     for (const [providerId, conn] of activeConnectionByProvider.entries()) {
       if (isProviderDisabled(providerId)) continue;
+      if (PROVIDERS[providerId]?.localAgent && acpAgentSettings[providerId]?.enabled === false) continue;
       if (!providerMatchesKinds(providerId, kindFilter)) continue;
 
       const staticAlias = PROVIDER_ID_TO_ALIAS[providerId] || providerId;

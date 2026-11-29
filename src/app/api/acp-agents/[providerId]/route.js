@@ -8,7 +8,6 @@ import {
   saveAcpAgentSettings,
   sanitizeDefaults,
 } from "@/lib/acpAgents";
-import { isProviderDisabled } from "@/lib/disabledProviders.js";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +39,7 @@ export async function GET(request, { params }) {
 }
 
 /**
- * PUT /api/acp-agents/<id>  { enabledModels?: string[], defaults?: object }
+ * PUT /api/acp-agents/<id>  { enabled?: boolean, enabledModels?: string[], defaults?: object }
  *
  * `enabledModels` is the user's choice of what the agent offers to publish;
  * `null` restores the static registry list. `defaults` is pinned on every new
@@ -53,12 +52,13 @@ export async function PUT(request, { params }) {
       return NextResponse.json({ error: `${providerId} is not an ACP agent` }, { status: 400 });
     }
 
-    if (isProviderDisabled(providerId)) {
-      return NextResponse.json({ error: `Provider ${providerId} is disabled` }, { status: 403 });
-    }
-
     const body = await request.json().catch(() => ({}));
     const patch = {};
+
+    if (body.enabled !== undefined) {
+      if (typeof body.enabled !== "boolean") return NextResponse.json({ error: "enabled must be a boolean" }, { status: 400 });
+      patch.enabled = body.enabled;
+    }
 
     if (body.enabledModels !== undefined) {
       if (body.enabledModels === null) {

@@ -61,6 +61,7 @@ COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/custom-server.js ./custom-server.js
 COPY --from=builder /app/open-sse ./open-sse
+COPY --from=builder /app/skills ./skills
 # Optional host-command runner: the in-container MCP plugin writes queue files;
 # the host daemon (outside the image) performs whitelisted commands.
 COPY --from=builder /app/host-runner ./host-runner

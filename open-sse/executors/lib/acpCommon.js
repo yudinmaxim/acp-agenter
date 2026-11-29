@@ -13,6 +13,26 @@ import path from "node:path";
 import os from "node:os";
 import fs from "node:fs";
 
+export function agentSkillReceipt(skill) {
+  return skill ? `Using skill: ${skill.id}${skill.name ? ` (${skill.name})` : ""}.\n\n` : "";
+}
+
+/** Put selected skill instructions before the user's request and require a visible receipt. */
+export function applyAgentSkill(promptText, skill) {
+  if (!skill) return promptText;
+  const receipt = agentSkillReceipt(skill).trimEnd();
+  return [
+    `[9Router skill: ${skill.id}${skill.name ? ` — ${skill.name}` : ""}]`,
+    "The following is an explicitly requested skill. Follow its applicable instructions for this task.",
+    `9Router will prefix your first user-visible response with this exact line: \`${receipt}\`. Do not repeat the line yourself. Do not claim to have loaded or used the skill if the skill text below is unavailable.`,
+    "--- BEGIN SKILL ---",
+    skill.content,
+    "--- END SKILL ---",
+    "",
+    promptText,
+  ].join("\n\n");
+}
+
 // ─── ACP JSON-RPC ───────────────────────────────────────────────────────────
 
 /** Serialize one JSON-RPC 2.0 frame. `id` omitted for notifications. */

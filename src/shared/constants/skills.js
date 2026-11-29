@@ -1,78 +1,121 @@
-// Agent Skills metadata — single source of truth for /dashboard/skills page.
-// Each skill = 1 raw GitHub URL the user copies and pastes to any AI agent.
-
+// Installable agent skills managed by the dashboard and ACP prompt bridge.
+// Remote sources are fixed to this repository; the API never accepts arbitrary URLs.
 const REPO = "decolua/9router";
 const BRANCH = "master";
-const SKILL_PATH = "skills";
+const RAW_BASE = `https://raw.githubusercontent.com/${REPO}/refs/heads/${BRANCH}/skills`;
 
 export const SKILLS_REPO_URL = `https://github.com/${REPO}`;
-export const SKILLS_RAW_BASE = `https://raw.githubusercontent.com/${REPO}/refs/heads/${BRANCH}/${SKILL_PATH}`;
-export const SKILLS_BLOB_BASE = `https://github.com/${REPO}/blob/${BRANCH}/${SKILL_PATH}`;
 
 export const SKILLS = [
   {
+    id: "aae",
+    name: "Agentic Algorithm Engineering",
+    description: "Системно ускоряет существующий код: формулирует проверяемые гипотезы, запускает бенчмарки, проверяет корректность и сохраняет подтверждённые изменения и отчёт.",
+    aliases: ["алгоритмическая оптимизация", "оптимизация производительности"],
+    source: null,
+    icon: "speed",
+    bundled: true,
+  },
+  {
+    id: "designmd",
+    name: "Дизайн-система проекта (DESIGN.md)",
+    description: "Помогает агенту находить, применять, создавать и проверять DESIGN.md: переносить заданные токены и визуальные правила в интерфейс, не выдумывая отсутствующие решения.",
+    aliases: ["design.md", "дизайн систему проекта", "дизайн-систему проекта", "дизайн подход", "визуальную систему проекта"],
+    source: null,
+    icon: "palette",
+    bundled: true,
+  },
+  {
+    id: "likec4-dsl",
+    name: "LikeC4 — язык архитектурных моделей",
+    description: "Справочник по DSL LikeC4 для файлов .c4/.likec4: помогает описывать модель, deployment и диаграммы, а затем проверять синтаксис официальной командой validate.",
+    aliases: ["likec4", "архитектурная модель likec4", "диаграммы likec4"],
+    source: "https://raw.githubusercontent.com/likec4/likec4/main/skills/likec4-dsl/SKILL.md",
+    icon: "account_tree",
+  },
+  {
     id: "9router",
-    name: "9Router (Entry)",
-    description: "Setup + index of all capabilities. Start here — covers base URL, auth, model discovery, and links to every capability skill.",
-    endpoint: null,
+    name: "9Router — подключение и обзор",
+    description: "Объясняет настройку 9Router, авторизацию, поиск моделей и доступные API-возможности.",
+    source: `${RAW_BASE}/9router/SKILL.md`,
     icon: "hub",
-    isEntry: true,
   },
   {
     id: "9router-chat",
-    name: "Chat",
-    description: "Chat / code-gen via OpenAI or Anthropic format with streaming.",
-    endpoint: "/v1/chat/completions",
+    name: "Чат и генерация кода",
+    description: "Показывает, как отправлять запросы к языковым моделям через OpenAI-совместимый чат API, включая потоковые ответы и инструменты.",
+    source: `${RAW_BASE}/9router-chat/SKILL.md`,
     icon: "chat",
   },
   {
     id: "9router-image",
-    name: "Image Generation",
-    description: "Text-to-image via DALL-E, Imagen, FLUX, MiniMax, SDWebUI…",
-    endpoint: "/v1/images/generations",
+    name: "Генерация изображений",
+    description: "Помогает создавать изображения через подключённые модели и endpoint генерации изображений 9Router.",
+    aliases: ["генерации изображений", "создание изображений"],
+    source: `${RAW_BASE}/9router-image/SKILL.md`,
     icon: "image",
   },
   {
+    id: "9router-video",
+    name: "Генерация видео",
+    description: "Описывает создание видео через доступный в 9Router сервис Grok Imagine.",
+    aliases: ["генерации видео", "создание видео"],
+    source: `${RAW_BASE}/9router-video/SKILL.md`,
+    icon: "movie",
+  },
+  {
     id: "9router-tts",
-    name: "Text-to-Speech",
-    description: "OpenAI / ElevenLabs / Edge / Google / Deepgram voices.",
-    endpoint: "/v1/audio/speech",
+    name: "Озвучивание текста",
+    description: "Показывает, как преобразовать текст в речь и выбрать подключённого провайдера и голос.",
+    aliases: ["озвучка текста", "преобразование текста в речь"],
+    source: `${RAW_BASE}/9router-tts/SKILL.md`,
     icon: "record_voice_over",
   },
   {
     id: "9router-stt",
-    name: "Speech-to-Text",
-    description: "Transcribe audio via OpenAI Whisper, Groq, Gemini, Deepgram, AssemblyAI…",
-    endpoint: "/v1/audio/transcriptions",
+    name: "Распознавание речи",
+    description: "Показывает, как передать аудио на транскрибацию и получить текст через API 9Router.",
+    aliases: ["распознавание речи", "транскрибация аудио"],
+    source: `${RAW_BASE}/9router-stt/SKILL.md`,
     icon: "mic",
   },
   {
     id: "9router-embeddings",
-    name: "Embeddings",
-    description: "Vectors for RAG / semantic search via OpenAI, Gemini, Mistral…",
-    endpoint: "/v1/embeddings",
+    name: "Векторные представления (embeddings)",
+    description: "Объясняет создание векторов текста для семантического поиска, RAG и сравнения содержимого.",
+    aliases: ["векторных представлений", "векторизация текста"],
+    source: `${RAW_BASE}/9router-embeddings/SKILL.md`,
     icon: "scatter_plot",
   },
   {
     id: "9router-web-search",
-    name: "Web Search",
-    description: "Web and X search via Tavily / Exa / Brave / Serper / SearXNG / Google PSE / You.com / Xquik.",
-    endpoint: "/v1/search",
+    name: "Поиск в интернете",
+    description: "Показывает, как выполнять веб-поиск через подключённые поисковые сервисы 9Router.",
+    aliases: ["поиск в интернете", "поиска в интернете", "веб-поиск"],
+    source: `${RAW_BASE}/9router-web-search/SKILL.md`,
     icon: "search",
   },
   {
     id: "9router-web-fetch",
-    name: "Web Fetch",
-    description: "URL → markdown / text / HTML via Firecrawl, Jina, Tavily, Exa.",
-    endpoint: "/v1/web/fetch",
+    name: "Загрузка и извлечение содержимого страниц",
+    description: "Помогает получить текст, Markdown или HTML по URL через подключённые сервисы извлечения страниц.",
+    aliases: ["извлечение содержимого страниц", "загрузка веб-страниц"],
+    source: `${RAW_BASE}/9router-web-fetch/SKILL.md`,
     icon: "language",
   },
 ];
 
-export function getSkillRawUrl(id) {
-  return `${SKILLS_RAW_BASE}/${id}/SKILL.md`;
+export function getSkillSourceUrl(id) {
+  return SKILLS.find((skill) => skill.id === id)?.source || null;
 }
 
-export function getSkillBlobUrl(id) {
-  return `${SKILLS_BLOB_BASE}/${id}/SKILL.md`;
+export function matchesSkillActivation(userText, skill) {
+  if (typeof userText !== "string" || !userText || !skill) return false;
+  const escapedId = skill.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapedNames = [skill.name, ...(skill.aliases || [])]
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|");
+  const requestVerb = "(?:use|using|apply|follow|read|используй|использовать|примени|применить|следуй|прочитай)";
+  const pattern = new RegExp(`(?:\\$${escapedId}(?![\\w-])|${requestVerb}\\s+(?:(?:the|этот|этого|эту)\\s+)?(?:(?:skill|скилл)\\s+)?(?:${escapedId}|${escapedNames})(?:\\s+(?:skill|скилл))?(?![\\p{L}\\p{N}_])|(?<![\\p{L}\\p{N}_])${escapedId}\\s+(?:skill|скилл)(?![\\p{L}\\p{N}_]))`, "iu");
+  return pattern.test(userText);
 }

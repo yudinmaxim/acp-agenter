@@ -42,7 +42,7 @@ function scheduleFlush() {
 }
 
 function toLogLine(level, args) {
-  return args.map(formatArg).join(" ");
+  return `${new Date().toISOString()} [${level.toUpperCase()}] ${args.map(formatArg).join(" ")}`;
 }
 
 // Strip ANSI escape codes so terminal colors don't bleed into UI
@@ -92,6 +92,13 @@ export function initConsoleLogCapture() {
   }
 
   state.patched = true;
+}
+
+global.__appendConsoleLog = (level, ...args) => appendLine(toLogLine(level, args));
+const pendingAcpLogs = global.__pendingAcpConsoleLogs || [];
+global.__pendingAcpConsoleLogs = [];
+for (const { level, message } of pendingAcpLogs) {
+  global.__appendConsoleLog(level, message);
 }
 
 export function getConsoleLogs() {

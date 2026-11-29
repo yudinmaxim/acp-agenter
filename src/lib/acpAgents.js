@@ -18,8 +18,6 @@
 
 import { getSettings, updateSettings } from "@/lib/localDb";
 
-const EMPTY = { enabledModels: null, defaultModel: null, modelNames: {}, defaults: {} };
-
 /**
  * @returns {Promise<{enabledModels: string[]|null, defaults: Record<string, string>}>}
  *   `enabledModels: null` means the user has not chosen yet, and the static
@@ -30,6 +28,7 @@ export async function getAcpAgentSettings(providerId) {
   const settings = await getSettings();
   const entry = settings.acpAgents?.[providerId] || {};
   return {
+    enabled: entry.enabled !== false,
     enabledModels: Array.isArray(entry.enabledModels) ? entry.enabledModels : null,
     defaultModel: typeof entry.defaultModel === "string" ? entry.defaultModel : null,
     modelNames: entry.modelNames && typeof entry.modelNames === "object" ? entry.modelNames : {},
@@ -52,6 +51,7 @@ export async function saveAcpAgentSettings(providerId, patch) {
   const current = all[providerId] || {};
 
   const next = { ...current };
+  if (patch.enabled !== undefined) next.enabled = patch.enabled !== false;
   if (patch.enabledModels !== undefined) {
     next.enabledModels = Array.isArray(patch.enabledModels) ? patch.enabledModels : null;
   }

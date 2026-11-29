@@ -2,6 +2,7 @@ const http = require("http");
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
+const pkg = require("./package.json");
 const { pathToFileURL } = require("url");
 
 let acpWebSocketAttached = false;
@@ -136,15 +137,63 @@ async function attachAcpWebSocketToServer(server) {
 
   try {
     const { attachAcpWebSocket } = await import(pathToFileURL(path.join(__dirname, "open-sse", "acp", "websocket.js")).href);
-    const { createAcpProviders } = await import(pathToFileURL(path.join(__dirname, "open-sse", "acp", "providers.js")).href);
+    const acpProviders = await import(pathToFileURL(path.join(__dirname, "open-sse", "acp", "providers.js")).href);
     const { getDisabledModels } = await import(pathToFileURL(path.join(__dirname, "src", "lib", "disabledModelsDb.js")).href);
+    const { getSettings } = await import(pathToFileURL(path.join(__dirname, "src", "lib", "localDb.js")).href);
     const { getProviderAlias } = await import(pathToFileURL(path.join(__dirname, "src", "shared", "constants", "providers.js")).href);
-    const { isProviderDisabled } = await import(pathToFileURL(path.join(__dirname, "src", "lib", "disabledProviders.js")).href);
     const { getAllAcpAgentSettings } = await import(pathToFileURL(path.join(__dirname, "src", "lib", "acpAgents.js")).href);
-    const log = (level, message) => console.error(`[ACP WebSocket] [${level}] ${message}`);
+    const { getAgentSkillsState, resolveEnabledAgentSkillById } = await import(pathToFileURL(path.join(__dirname, "src", "lib", "agentSkills.js")).href);
+    const { buildMcpProxyTargets } = await import(pathToFileURL(path.join(__dirname, "src", "lib", "mcp", "proxyTargets.js")).href);
+    const log = (level, message) => {
+      const line = `[ACP WebSocket] ${message}`;
+      if (typeof global.__appendConsoleLog === "function") {
+        global.__appendConsoleLog(level, line);
+      } else {
+        const pending = global.__pendingAcpConsoleLogs || (global.__pendingAcpConsoleLogs = []);
+        pending.push({ level, message: line });
+        if (pending.length > 100) pending.shift();
+      }
+      process.stderr.write(`[${level.toUpperCase()}] ${line}\n`);
+    };
     // Same dispatcher as open-sse/acp/dev-server.js: multi-provider routing,
     // parked children, dialogue persistence, merged history prefixes.
-    const { openChild, modelCatalog: baseModelCatalog, providerIds } = createAcpProviders({ log });
+    const discoveredProviderIds = acpProviders.discoverInstalledAcpProviderIds();
+    const { openChild: dispatchAcpChild, modelCatalog: baseModelCatalog, providerIds } = acpProviders.createAcpProviders({ providerIds: discoveredProviderIds, log });
+
+    const openChild = async (request) => {
+      const [agentSettings, routerSettings] = await Promise.all([getAllAcpAgentSettings(), getSettings()]);
+      const globallyDisabled = new Set((routerSettings.disabledProviders || []).map((id) => String(id).toLowerCase()));
+      const selector = String(request.model || "default");
+      const providerId = selector.split(/\/|::/, 1)[0];
+      const explicitProvider = providerIds.includes(providerId) ? providerId : null;
+      const targetProvider = explicitProvider || providerIds.find((id) => agentSettings[id]?.enabled !== false && !globallyDisabled.has(id.toLowerCase()));
+      if (!targetProvider) throw new Error("No ACP providers are enabled");
+      if (globallyDisabled.has(targetProvider.toLowerCase())) {
+        throw new Error(`Provider ${targetProvider} is disabled in 9router`);
+      }
+      if (agentSettings[targetProvider]?.enabled === false) {
+        throw new Error(`ACP provider ${targetProvider} is disabled`);
+      }
+      const routedRequest = explicitProvider
+        ? request
+        : { ...request, model: selector === "default" ? targetProvider : `${targetProvider}/${selector}` };
+      let sharedMcpServers = [];
+      try {
+        sharedMcpServers = await buildMcpProxyTargets();
+      } catch (err) {
+        log("warn", `shared MCP registry unavailable for ${targetProvider}: ${err?.message || err}`);
+      }
+      const requestedMcpServers = Array.isArray(routedRequest.mcpServers) ? routedRequest.mcpServers : [];
+      const sharedNames = new Set(sharedMcpServers.map((server) => server.name).filter(Boolean));
+      const clientMcpServers = requestedMcpServers.filter((server) => {
+        if (!server?.name || !sharedNames.has(server.name)) return true;
+        log("warn", `ACP MCP name collision provider=${targetProvider} name=${server.name}; using the 9Router registry entry`);
+        return false;
+      });
+      const mcpServers = [...sharedMcpServers, ...clientMcpServers];
+      log("info", `opening ACP provider=${targetProvider} sharedMcp=${sharedMcpServers.length} clientMcp=${clientMcpServers.length}`);
+      return dispatchAcpChild({ ...routedRequest, mcpServers });
+    };
 
     // Dashboard-side picker rules the shared dispatcher doesn't know about:
     // provider on/off switch, per-agent enabledModels, global disabled
@@ -152,20 +201,22 @@ async function attachAcpWebSocketToServer(server) {
     // only shapes what clients are offered.
     const modelCatalog = async () => {
       let settings = {};
+      let routerSettings = {};
       let disabled = {};
       try {
-        [settings, disabled] = await Promise.all([getAllAcpAgentSettings(), getDisabledModels()]);
+        [settings, disabled, routerSettings] = await Promise.all([getAllAcpAgentSettings(), getDisabledModels(), getSettings()]);
       } catch (err) {
-        log("warn", `catalog filters unavailable, serving unfiltered: ${err && err.message ? err.message : err}`);
-        return baseModelCatalog();
+        log("warn", `catalog filters unavailable, hiding ACP catalog: ${err && err.message ? err.message : err}`);
+        return [];
       }
+      const globallyDisabled = new Set((routerSettings.disabledProviders || []).map((id) => String(id).toLowerCase()));
       return baseModelCatalog().flatMap((entry) => {
         const modelId = entry.modelId || entry.id || "";
         const sep = modelId.indexOf("/");
         const providerId = sep > 0 ? modelId.slice(0, sep) : modelId;
         const rawId = sep > 0 ? modelId.slice(sep + 1) : null;
-        if (isProviderDisabled(providerId)) return [];
         const agent = settings[providerId];
+        if (agent?.enabled === false || globallyDisabled.has(providerId.toLowerCase())) return [];
         if (rawId == null) {
           // "(default model)" fallback entry — only when the agent has no
           // explicit enabledModels narrowing the picker.
@@ -180,11 +231,38 @@ async function attachAcpWebSocketToServer(server) {
       });
     };
 
+    const extraOptions = async (_childOptions, _catalog, _providerId, dialogue) => {
+      const skills = (await getAgentSkillsState()).filter((skill) => skill.installed && skill.enabled);
+      return [{
+        id: "9router_execution_mode",
+        category: "mode",
+        type: "select",
+        name: "Режим запуска",
+        currentValue: dialogue?.executionMode || "development",
+        options: [
+          { value: "planning", name: "Планирование" },
+          { value: "development", name: "Разработка" },
+        ],
+      }, {
+        id: "9router_skill",
+        category: "skill",
+        type: "select",
+        name: "9Router skill",
+        currentValue: dialogue?.skillId || "none",
+        options: [
+          { value: "none", name: "No skill" },
+          ...skills.map((skill) => ({ value: skill.id, name: skill.name })),
+        ],
+      }];
+    };
+
     attachAcpWebSocket(server, {
       openChild,
       modelCatalog,
+      extraOptions,
+      resolveSkill: resolveEnabledAgentSkillById,
       log,
-      clientInfo: { name: "9router", version: "0.5.99" },
+      clientInfo: { name: "9¾", version: pkg.version },
     });
     console.error(`[ACP WebSocket] Attached to /api/acp/ws providers=${providerIds.join(",")}`);
   } catch (err) {

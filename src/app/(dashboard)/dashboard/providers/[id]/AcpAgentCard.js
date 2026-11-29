@@ -16,7 +16,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import PropTypes from "prop-types";
-import { Card, Badge, Button } from "@/shared/components";
+import { Card, Badge, Button, Toggle } from "@/shared/components";
 import { getProviderAlias } from "@/shared/constants/providers";
 import AcpStatusBadge from "../components/AcpStatusBadge";
 
@@ -36,6 +36,7 @@ const OPTION_HINTS = {
 
 export default function AcpAgentCard({ providerId }) {
   const [installed, setInstalled] = useState(null);
+  const [enabled, setEnabled] = useState(true);
   const [catalog, setCatalog] = useState(null);
   const [enabledModels, setEnabledModels] = useState(null);
   const [defaultModel, setDefaultModel] = useState(null);
@@ -53,6 +54,7 @@ export default function AcpAgentCard({ providerId }) {
       if (!res.ok) return;
       const data = await res.json();
       setInstalled(Boolean(data.installed));
+      setEnabled(data.enabled !== false);
        const disabled = await fetch(`/api/models/disabled?providerAlias=${encodeURIComponent(getProviderAlias(providerId))}`).then((r) => r.ok ? r.json() : { ids: [] });
        setProviderDisabledModels(disabled.ids || []);
       setCatalog(data.catalog || null);
@@ -66,7 +68,7 @@ export default function AcpAgentCard({ providerId }) {
   }, [providerId]);
 
   useEffect(() => {
-    load();
+    Promise.resolve().then(load);
   }, [load]);
 
   const sync = useCallback(async () => {
@@ -107,6 +109,7 @@ export default function AcpAgentCard({ providerId }) {
           return false;
         }
         setEnabledModels(Array.isArray(data.enabledModels) ? data.enabledModels : null);
+        setEnabled(data.enabled !== false);
         setDefaultModel(data.defaultModel || null);
        setModelNames(data.modelNames || {});
        setDefaults(data.defaults || {});
@@ -179,6 +182,19 @@ export default function AcpAgentCard({ providerId }) {
           {error}
         </p>
       )}
+
+      <div className="mb-4 rounded-lg border border-surface-3 p-3">
+        <Toggle
+          label="Enable this agent in ACP"
+          description="When off, the agent is hidden from ACP clients and cannot receive ACP sessions. This does not change its general 9router provider status."
+          checked={enabled}
+          disabled={saving || !installed}
+          onChange={(value) => {
+            setEnabled(value);
+            save({ enabled: value });
+          }}
+        />
+      </div>
 
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm font-medium text-text-main">Models shared through ACP</p>

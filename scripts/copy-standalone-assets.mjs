@@ -30,6 +30,14 @@ export function copyStandaloneAssets({ projectRoot = process.cwd(), distDir = pr
     console.log(`[standalone-assets] Copied public assets to ${publicDestination}`);
   }
 
+  // ACP executors load bundled skills from the application root at runtime.
+  const skillsSource = resolve(projectRoot, "skills");
+  const skillsDestination = resolve(standaloneDir, "skills");
+  if (existsSync(skillsSource)) {
+    cpSync(skillsSource, skillsDestination, { recursive: true, force: true });
+    console.log(`[standalone-assets] Copied skills to ${skillsDestination}`);
+  }
+
   // Without it beside server.js the standalone build serves requests unsanitized.
   const serverWrapperSource = resolve(projectRoot, "custom-server.js");
   const serverWrapperDestination = resolve(standaloneDir, "custom-server.js");

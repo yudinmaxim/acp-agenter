@@ -11,6 +11,7 @@ import { getExecutor } from "../executors/index.js";
 import { createChildFactory } from "./factory.js";
 import { readCachedCatalog, getAcpCatalog, CATALOG_TTL_MS } from "../executors/lib/acpCatalog.js";
 import { resolveInstalledBin } from "../executors/lib/acpStatus.js";
+import { PROVIDERS } from "../config/providers.js";
 
 export const DEFAULT_ACP_PROVIDERS = "codex-acp,opencode-acp";
 
@@ -39,6 +40,15 @@ export function providerIdsFromEnv(env = process.env) {
     .split(",")
     .map((id) => id.trim())
     .filter(Boolean);
+}
+
+/** Local ACP agents available on this installation, based on the provider registry and binaries. */
+export function discoverInstalledAcpProviderIds() {
+  return Object.keys(PROVIDERS).filter((providerId) => {
+    if (!PROVIDERS[providerId]?.localAgent) return false;
+    const spec = getExecutor(providerId)?.acp;
+    return Boolean(spec && resolveInstalledBin(spec));
+  }).sort();
 }
 
 export function createAcpProviders({ providerIds = providerIdsFromEnv(), log = () => {} } = {}) {
@@ -87,12 +97,12 @@ export function createAcpProviders({ providerIds = providerIdsFromEnv(), log = (
     return { providerId: head, childModel: model.slice(head.length + sep.length) || "default" };
   }
 
-  async function openChild({ cwd, mcpServers, model = "default", resumeSessionId = null }) {
+  async function openChild({ cwd, mcpServers, model = "default", resumeSessionId = null, executionMode = "development" }) {
     const { providerId, childModel } = splitModelSelector(model);
     const target = providerId || defaultProvider;
     const factory = factories.get(target);
     if (!factory) throw new Error(`no ACP factory for provider ${target}`);
-    const child = await factory.openChild({ cwd, mcpServers, model: childModel, resumeSessionId });
+    const child = await factory.openChild({ cwd, mcpServers, model: childModel, resumeSessionId, executionMode });
     log("info", `openChild routed ${model || "default"} → ${target} childModel=${childModel} session=${child?.sessionId || "?"} resumed=${!!child?.resumed}`);
     return child;
   }

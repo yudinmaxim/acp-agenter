@@ -2,6 +2,7 @@ import http from "node:http";
 import { WebSocketServer } from "ws";
 import { createAcpServer } from "./server.js";
 import { createAcpProviders } from "./providers.js";
+import pkg from "../../package.json" with { type: "json" };
 
 const port = Number(process.env.PORT || 20129);
 const log = (level, message) => console.error(`[${level}] ${message}`);
@@ -19,7 +20,7 @@ wss.on("connection", (socket) => {
     openChild,
     modelCatalog,
     log,
-    clientInfo: { name: "9router", version: "0.5.99" },
+    clientInfo: { name: "9¾", version: pkg.version },
   });
   socket.on("message", async (data, binary) => {
     if (binary) return socket.close(1003, "text frames required");
