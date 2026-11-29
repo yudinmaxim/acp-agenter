@@ -2,15 +2,15 @@ import pkg from "../../../package.json" with { type: "json" };
 
 // App configuration
 export const APP_CONFIG = {
-  name: "9Router Proxy",
-  description: "AI Infrastructure Management",
+  name: "9¾",
+  description: "9Router community fork",
   version: pkg.version,
 };
 
 // GitHub configuration
 export const GITHUB_CONFIG = {
   changelogUrl: "https://raw.githubusercontent.com/decolua/9router/refs/heads/master/CHANGELOG.md",
-  donateUrl: "https://9router.com/api/donate",
+  repositoryUrl: "https://github.com/decolua/9router",
 };
 
 // Updater configuration
@@ -55,7 +55,7 @@ export const API_ENDPOINTS = {
 };
 
 export const CONSOLE_LOG_CONFIG = {
-  maxLines: 200,
+  maxLines: 1000,
   pollIntervalMs: 1000,
 };
 

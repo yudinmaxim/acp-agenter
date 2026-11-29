@@ -53,6 +53,12 @@ async function getLatestVersionCached() {
 }
 
 export async function GET() {
+  // This build is maintained independently; the upstream npm package is not a
+  // safe update source for a fork build.
+  if (pkg.version.includes("-fork.")) {
+    return Response.json({ currentVersion: pkg.version, latestVersion: null, hasUpdate: false });
+  }
+
   const latestVersion = await getLatestVersionCached();
   const currentVersion = pkg.version;
   const hasUpdate = latestVersion ? compareVersions(latestVersion, currentVersion) > 0 : false;
