@@ -77,16 +77,77 @@ export const WEB_COOKIE_PROVIDERS = byCategory("webCookie");
 
 // Media provider kinds — each kind maps to a route and endpoint config
 export const MEDIA_PROVIDER_KINDS = [
-  { id: "embedding",   label: "Embedding",      icon: "data_array",        endpoint: { method: "POST", path: "/v1/embeddings" } },
-  { id: "image",       label: "Text to Image",  icon: "brush",             endpoint: { method: "POST", path: "/v1/images/generations" } },
-  { id: "imageToText", label: "Image to Text",  icon: "image_search",      endpoint: { method: "POST", path: "/v1/images/understanding" } },
-  { id: "tts",         label: "Text To Speech", icon: "record_voice_over", endpoint: { method: "POST", path: "/v1/audio/speech" } },
-  { id: "stt",         label: "Speech To Text", icon: "mic",               endpoint: { method: "POST", path: "/v1/audio/transcriptions" } },
-  { id: "webSearch",   label: "Web Search",     icon: "travel_explore",    endpoint: { method: "POST", path: "/v1/search" } },
-  { id: "webFetch",    label: "Web Fetch",      icon: "language",          endpoint: { method: "POST", path: "/v1/web/fetch" } },
-  { id: "video",       label: "Video",          icon: "movie",             endpoint: { method: "POST", path: "/v1/videos/generations" } },
-  { id: "music",       label: "Music",          icon: "music_note",        endpoint: { method: "POST", path: "/v1/audio/music" } },
-  { id: "systemone",   label: "System One",     icon: "psychology",        endpoint: { method: "POST", path: "/v1/systemone" }, isNew: true },
+  {
+    id: "embedding",
+    label: "Embedding",
+    description: "Преобразует текст в векторы для семантического поиска, рекомендаций и поиска похожих документов.",
+    icon: "data_array",
+    endpoint: { method: "POST", path: "/v1/embeddings" },
+  },
+  {
+    id: "image",
+    label: "Text to Image",
+    description: "Создаёт изображения по текстовому описанию: иллюстрации, концепты и графику.",
+    icon: "brush",
+    endpoint: { method: "POST", path: "/v1/images/generations" },
+  },
+  {
+    id: "imageToText",
+    label: "Image to Text",
+    description: "Анализирует изображение и отвечает на вопросы о нём; подходит для распознавания объектов и извлечения текста.",
+    icon: "image_search",
+    endpoint: { method: "POST", path: "/v1/images/understanding" },
+  },
+  {
+    id: "tts",
+    label: "Text To Speech",
+    description: "Озвучивает текст синтезированным голосом — для голосовых интерфейсов, озвучки и доступности.",
+    icon: "record_voice_over",
+    endpoint: { method: "POST", path: "/v1/audio/speech" },
+  },
+  {
+    id: "stt",
+    label: "Speech To Text",
+    description: "Расшифровывает речь из аудио в текст — для заметок, субтитров и голосового ввода.",
+    icon: "mic",
+    endpoint: { method: "POST", path: "/v1/audio/transcriptions" },
+  },
+  {
+    id: "webSearch",
+    label: "Web Search",
+    description: "Ищет страницы в интернете и возвращает релевантные результаты для запросов о свежей информации.",
+    icon: "travel_explore",
+    endpoint: { method: "POST", path: "/v1/search" },
+  },
+  {
+    id: "webFetch",
+    label: "Web Fetch",
+    description: "Загружает содержимое известного URL для анализа, суммаризации и извлечения данных со страницы.",
+    icon: "language",
+    endpoint: { method: "POST", path: "/v1/web/fetch" },
+  },
+  {
+    id: "video",
+    label: "Video",
+    description: "Создаёт видеоролики по запросу или параметрам; доступные режимы зависят от провайдера.",
+    icon: "movie",
+    endpoint: { method: "POST", path: "/v1/videos/generations" },
+  },
+  {
+    id: "music",
+    label: "Music",
+    description: "Генерирует музыку и аудиодорожки по описанию жанра, настроения или сцены.",
+    icon: "music_note",
+    endpoint: { method: "POST", path: "/v1/audio/music" },
+  },
+  {
+    id: "systemone",
+    label: "System One",
+    description: "Передаёт состояние и вопросы decision-модели, чтобы получить структурированное решение или классификацию.",
+    icon: "psychology",
+    endpoint: { method: "POST", path: "/v1/systemone" },
+    isNew: true,
+  },
 ];
 
 export const OPENAI_COMPATIBLE_PREFIX = "openai-compatible-";
