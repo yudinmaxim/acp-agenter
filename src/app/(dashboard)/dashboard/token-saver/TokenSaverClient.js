@@ -58,12 +58,11 @@ export default function TokenSaverClient() {
   const [showPxpipeModal, setShowPxpipeModal] = useState(false);
   const [pxpipeActionLoading, setPxpipeActionLoading] = useState(false);
   const [pxpipeActionError, setPxpipeActionError] = useState("");
-  const [locale, setLocale] = useState("en");
+  const [locale, setLocale] = useState(() => getCurrentLocale());
 
   const { copied, copy } = useCopyToClipboard();
 
   useEffect(() => {
-    setLocale(getCurrentLocale());
     return onLocaleChange(() => setLocale(getCurrentLocale()));
   }, []);
 
@@ -71,14 +70,6 @@ export default function TokenSaverClient() {
   const visibleCavemanLevels = isWenyanLocale
     ? CAVEMAN_LEVELS
     : CAVEMAN_LEVELS.filter((lvl) => !lvl.wenyan);
-
-  useEffect(() => {
-    const current = CAVEMAN_LEVELS.find((lvl) => lvl.id === cavemanLevel);
-    if (current?.wenyan && !isWenyanLocale) {
-      setCavemanLevel("ultra");
-      patchSetting({ cavemanLevel: "ultra" });
-    }
-  }, [isWenyanLocale, cavemanLevel]);
 
   const patchSetting = async (patch) => {
     try {
@@ -91,6 +82,17 @@ export default function TokenSaverClient() {
       console.log("Error updating setting:", error);
     }
   };
+
+  useEffect(() => {
+    const current = CAVEMAN_LEVELS.find((lvl) => lvl.id === cavemanLevel);
+    if (current?.wenyan && !isWenyanLocale) {
+      const t = setTimeout(() => {
+        setCavemanLevel("ultra");
+        patchSetting({ cavemanLevel: "ultra" });
+      }, 0);
+      return () => clearTimeout(t);
+    }
+  }, [isWenyanLocale, cavemanLevel]);
 
   const handleRtkEnabled = async (value) => {
     try {
@@ -110,11 +112,26 @@ export default function TokenSaverClient() {
     patchSetting({ cavemanEnabled: value });
   };
 
-  const handleHeadroomEnabled = (value) => {
+  const handleHeadroomEnabled = async (value) => {
     const nextUrl = headroomUrl.trim() || "http://localhost:8787";
     setHeadroomUrl(nextUrl);
     setHeadroomEnabled(value);
-    patchSetting({ headroomEnabled: value, headroomUrl: nextUrl });
+    await patchSetting({ headroomEnabled: value, headroomUrl: nextUrl });
+    // Auto-start the proxy when enabling, so the user doesn't have to press
+    // "Start" manually right after installing/enabling Headroom.
+    if (value) {
+      try {
+        const res = await fetch("/api/headroom/start", { method: "POST" });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok && res.status !== 400) {
+          setHeadroomActionError(data.error || "Failed to start proxy");
+        }
+      } catch (e) {
+        setHeadroomActionError(e.message);
+      } finally {
+        await refreshHeadroomStatus();
+      }
+    }
   };
 
   const handleHeadroomUrlBlur = async () => {
@@ -258,13 +275,26 @@ export default function TokenSaverClient() {
         extras: data.extras || s.extras,
       }));
       setPendingExtras([]);
+      // Auto-start the proxy after a successful install if it is enabled but
+      // not yet running, so the new extras take effect without a manual step.
+      if (headroomEnabled) {
+        try {
+          const res = await fetch("/api/headroom/start", { method: "POST" });
+          const d = await res.json().catch(() => ({}));
+          if (!res.ok && res.status !== 400) setHeadroomActionError(d.error || "Failed to start proxy");
+        } catch (e) {
+          setHeadroomActionError(e.message);
+        } finally {
+          await refreshHeadroomStatus();
+        }
+      }
     } catch (e) {
       setExtrasActionError(e.message);
     } finally {
       stopLogPolling();
       setExtrasActionLoading(false);
     }
-  }, [pendingExtras, startLogPolling, stopLogPolling]);
+  }, [pendingExtras, startLogPolling, stopLogPolling, headroomEnabled, refreshHeadroomStatus]);
 
   const removeExtraConfirmed = useCallback(async (extra) => {
     setRemovingExtra(extra);

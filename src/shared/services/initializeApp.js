@@ -105,6 +105,13 @@ async function runHeavyStartup() {
     autoStartMitm(settings);
   }
 
+  // Auto-resume Headroom proxy (once per process) if it was enabled.
+  if (settings.headroomEnabled) {
+    autoStartHeadroom(settings).catch((e) =>
+      console.log("[InitApp] Headroom auto-start failed:", e.message)
+    );
+  }
+
   configureTunnelMonitoring(settings);
 
   if (hasQuotaAutoPingEnabled(settings)) {
@@ -155,6 +162,37 @@ async function autoStartMitm(settings) {
     console.log("[InitApp] MITM auto-start failed:", err.message);
   } finally {
     g.mitmStartInProgress = false;
+  }
+}
+
+async function autoStartHeadroom(settings) {
+  try {
+    const url = settings.headroomUrl || "http://localhost:8787";
+    // Only manage loopback proxies; external ones are started out-of-band.
+    let host = "localhost";
+    let port = 8787;
+    try {
+      const u = new URL(url);
+      if (u.hostname) host = u.hostname;
+      const p = parseInt(u.port, 10);
+      if (p > 0 && p < 65536) port = p;
+    } catch { /* fall through to defaults */ }
+    if (host !== "localhost" && host !== "127.0.0.1") return;
+    const { startHeadroomProxy } = await import("@/lib/headroom/process");
+    const { findHeadroomBinary } = await import("@/lib/headroom/detect");
+    if (!findHeadroomBinary()) {
+      console.log("[InitApp] Headroom enabled but CLI not installed, skipping auto-start");
+      return;
+    }
+    console.log("[InitApp] Headroom was enabled, auto-starting...");
+    await startHeadroomProxy({
+      port,
+      codeAware: settings.headroomCodeAware === true,
+      kompress: settings.headroomKompress !== false,
+    });
+    console.log("[InitApp] Headroom auto-started");
+  } catch (err) {
+    console.log("[InitApp] Headroom auto-start failed:", err.message);
   }
 }
 
