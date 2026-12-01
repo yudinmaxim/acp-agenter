@@ -106,6 +106,20 @@ Whitelist живёт **на хосте**, в `~/.9r-host-runner/tools.json` — 
 Шаблон по умолчанию содержит `e2e_playwright`, `e2e_playwright_ui`, `php_test`,
 `php_lint`, `phpstan`, `composer_test`, `e2e_real`.
 
+### Вспомогательный прокси для Koda (`koda-proxy.js`)
+
+Koda CLI работает внутри VPN-контейнера и может падать с `Connection error`.
+`host-runner/koda-proxy.js` — минимальный HTTP CONNECT-прокси, который слушает
+на хосте (прямой egress) и позволяет Koda ходить в сеть через хост:
+
+```bash
+PROXY_HOST=0.0.0.0 PROXY_PORT=8888 node host-runner/koda-proxy.js
+```
+
+В настройках провайдера `koda-acp` задать env:
+`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `NODE_USE_ENV_PROXY=1`.
+Запускать как systemd user service или через `nohup`, не через hostrunner
+(жёсткий таймаут).
 После переезда правьте whitelist через веб-интерфейс (см. «Редактирование из
 веб-интерфейса» ниже) либо руками на хосте; демон перечитывает файл по mtime,
 перезапуск не нужен.
@@ -562,3 +576,4 @@ Playwright 1.63: `chromium-1243`); `E2E_HOST_GATEWAY` фиксирует шлю�
 Важно: каталог `/var/lib/docker/volumes` по умолчанию недоступен
 не-root пользователю. Если Playwright падает с «Executable doesn't exist»,
 см. раздел «5. Доступ к браузерам Playwright на хосте».
+

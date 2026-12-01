@@ -24,9 +24,11 @@ const KODA_DEBUG = ["1", "true", "yes", "on"].includes(String(process.env.KODA_A
 
 export class KodaAcpExecutor extends AcpAgentExecutor {
   constructor() {
+    const kodaProxy = process.env.KODA_PROXY || process.env.HTTP_PROXY || process.env.HTTPS_PROXY;
+    const proxyArgs = kodaProxy ? ["--proxy", kodaProxy] : [];
     super(PROVIDER_ID, {
       exe: "koda",
-      args: ["--acp", ...(KODA_DEBUG ? ["--debug"] : [])],
+      args: ["--acp", ...proxyArgs, ...(KODA_DEBUG ? ["--debug"] : [])],
       // Koda only enables session/load when KODA_ACP_SESSION_STORE_DIR is set.
       // 9router does not configure that store, so persisted child ids cannot
       // be resumed even if a CLI version advertises the method differently.

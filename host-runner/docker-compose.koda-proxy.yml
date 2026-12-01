@@ -1,0 +1,58 @@
+# Overlay: separate Koda proxy container with DIRECT egress (no VPN).
+#
+# Koda CLI runs inside the VPN container and its upstream requests can fail
+# with "Connection error" (VPN egress/TLS). This overlay adds a tiny HTTP
+# CONNECT proxy (`koda-proxy`) on the normal Docker network — direct internet
+# — that Koda can use via --proxy.
+#
+# Usage (add to your existing compose command):
+#   docker compose -p vpn \
+#     -f docker-compose.yml \
+#     -f docker-compose.vpn.yml \
+#     -f /home/maxim/Projects/.../host-runner/docker-compose.hostrunner.yml \
+#     -f /home/maxim/Projects/.../host-runner/docker-compose.koda-proxy.yml \
+#     up -d 9router-acp-ui koda-proxy
+#
+# KODA_PROXY is injected automatically via the 9router-acp-ui environment
+# below — no manual UI configuration needed.
+#
+# The proxy listens on port 8888 inside the Docker network (not on the host).
+services:
+  # Inject KODA_PROXY into the main container so the koda-acp executor
+  # automatically passes --proxy to the koda CLI.
+  9router-acp-ui:
+    environment:
+      KODA_PROXY: "http://koda-proxy:8888"
+      HTTP_PROXY: "http://koda-proxy:8888"
+      HTTPS_PROXY: "http://koda-proxy:8888"
+      NO_PROXY: "localhost,127.0.0.1,::1,koda-proxy,172.20.0.1"
+    volumes:
+      # Koda auth lives in the user's home and is device-bound: credentials.json
+      # carries a deviceCodeBinding that only matches the co-mounted device.key.
+      # Without these the container falls back to the Anonymous tier
+      # (usage 0/0) and every prompt fails with 403 billing_limit_exhausted.
+      # The host's ~/.kodacli/settings.json also holds selectedAuthType —
+      # the container's copy says "skip", i.e. no auth at all.
+      # rw on purpose: Koda refreshes the access token in place.
+      - /home/maxim/.config/koda:/home/node/.config/koda
+      - /home/maxim/.kodacli:/home/node/.kodacli
+
+  koda-proxy:
+    image: node:22-alpine
+    container_name: koda-proxy
+    restart: unless-stopped
+    command: ["node", "/app/koda-proxy.js"]
+    environment:
+      PROXY_HOST: "0.0.0.0"
+      PROXY_PORT: "8888"
+    volumes:
+      - /home/maxim/Projects/personal-projects/9router-max-exp/host-runner/koda-proxy.js:/app/koda-proxy.js:ro
+    ports:
+      # Optional: expose on host for debugging. Remove if not needed.
+      - "127.0.0.1:8888:8888"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8888').catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
