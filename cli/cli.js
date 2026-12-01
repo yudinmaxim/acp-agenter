@@ -80,6 +80,46 @@ if (args[0] === "xai" && args[1] === "video") {
   return;
 }
 
+// `acp-agenter host-runner setup` — one-shot host-side daemon provisioning.
+// Wraps host-runner/hostrunner-ctl: init → set-password → systemd enable.
+if (args[0] === "host-runner" && (args[1] === "setup" || args[1] === "init" || args[1] === "status")) {
+  const cmd = args[1];
+  const repoRoot = path.resolve(__dirname, "..");
+  const ctl = path.join(repoRoot, "host-runner", "hostrunner-ctl");
+  const { spawnSync } = require("child_process");
+  if (!fs.existsSync(ctl)) {
+    console.error(`❌ hostrunner-ctl not found at ${ctl}`);
+    process.exit(1);
+  }
+  if (cmd === "setup") {
+    console.log("🔧 Setting up host-runner daemon...");
+    let r = spawnSync("python3", [ctl, "init"], { stdio: "inherit" });
+    if (r.status !== 0) { console.error("❌ init failed"); process.exit(r.status || 1); }
+    console.log("\n🔑 Set dashboard password for host-runner (used to sign whitelist edits):");
+    r = spawnSync("python3", [ctl, "set-password"], { stdio: "inherit" });
+    if (r.status !== 0) { console.error("❌ set-password failed"); process.exit(r.status || 1); }
+    console.log("\n📋 Installing systemd user service...");
+    const unitSrc = path.join(repoRoot, "host-runner", "systemd", "9r-host-runner.service");
+    const unitDst = path.join(os.homedir(), ".config", "systemd", "user", "9r-host-runner.service");
+    if (fs.existsSync(unitSrc)) {
+      fs.mkdirSync(path.dirname(unitDst), { recursive: true });
+      fs.copyFileSync(unitSrc, unitDst);
+      try { execSync("systemctl --user daemon-reload", { stdio: "inherit" }); } catch {}
+      try { execSync("systemctl --user enable --now 9r-host-runner", { stdio: "inherit" }); } catch (e) {
+        console.warn("⚠️  Could not enable systemd service (maybe no systemd). Run manually:");
+        console.warn("   systemctl --user daemon-reload && systemctl --user enable --now 9r-host-runner");
+      }
+    } else {
+      console.warn("⚠️  systemd unit not found; run daemon manually: python3 " + ctl.replace("hostrunner-ctl", "daemon.py"));
+    }
+    console.log("\n✅ Host-runner setup complete. Verify with: acp-agenter host-runner status");
+  } else {
+    const r = spawnSync("python3", [ctl, cmd], { stdio: "inherit" });
+    process.exit(r.status || 0);
+  }
+  return;
+}
+
 // `9router connect <url>` configures local CLI tools against a remote server, and
 // `9router show` prints what they're currently set to — no local server, no
 // runtime deps. Usable via `npx 9router …`.
