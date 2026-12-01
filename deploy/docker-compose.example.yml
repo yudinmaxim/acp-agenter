@@ -20,7 +20,7 @@ services:
       args:
         NODE_IMAGE: node:22-bookworm-slim
         APP_VERSION: vpn-agents
-    image: vpn-9router-acp-ui:latest
+    image: acp-agenter:latest
     container_name: 9router-acp-ui
     security_opt:
       - seccomp=unconfined

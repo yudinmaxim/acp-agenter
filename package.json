@@ -1,7 +1,7 @@
 {
-  "name": "9router-app",
+  "name": "acp-agenter",
   "version": "0.5.99-fork.1",
-  "description": "9¾ community fork of 9Router",
+  "description": "AcpAgenter — Multiprovider Agent (community fork of 9Router)",
   "private": true,
   "scripts": {
     "dev": "next dev --port 20127",

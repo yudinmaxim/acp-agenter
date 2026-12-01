@@ -1,7 +1,7 @@
 export default function manifest() {
   return {
-    name: '9¾',
-    short_name: '9¾',
+    name: 'AcpAgenter',
+    short_name: 'AcpAgenter',
     description: '9Router community fork: one endpoint for your AI providers.',
     start_url: '/',
     display: 'standalone',

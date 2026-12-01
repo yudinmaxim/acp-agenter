@@ -1,9 +1,9 @@
 {
-  "name": "9router",
+  "name": "acp-agenter",
   "version": "0.5.99-max-fork",
-  "description": "9Router CLI - Start and manage 9Router server",
+  "description": "AcpAgenter CLI - Start and manage AcpAgenter server",
   "bin": {
-    "9router": "./cli.js"
+    "acp-agenter": "./cli.js"
   },
   "files": [
     "cli.js",

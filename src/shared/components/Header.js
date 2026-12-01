@@ -327,7 +327,18 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
           title="Original 9Router GitHub repository"
         >
           <span className="material-symbols-outlined text-[18px]">open_in_new</span>
-          <span className="hidden sm:inline">Original GitHub</span>
+          <span className="hidden sm:inline">9Router GitHub</span>
+        </a>
+        <a
+          href="https://github.com/yudinmaxim/acp-agenter"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="hidden sm:flex items-center gap-1.5 px-3 h-8 rounded-lg border border-border bg-surface text-text-secondary hover:text-primary hover:bg-surface-hover transition-colors text-sm font-medium"
+          aria-label="AcpAgenter GitHub repository"
+          title="AcpAgenter GitHub repository"
+        >
+          <span className="material-symbols-outlined text-[18px]">open_in_new</span>
+          <span className="hidden sm:inline">AcpAgenter GitHub</span>
         </a>
         <ThemeToggle />
         <HeaderLanguage />

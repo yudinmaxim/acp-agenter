@@ -24,6 +24,9 @@
 # directories and switches the optional stdio MCP server on.
 services:
   9router-acp-ui:
+    # Built image name. Service/container/volume names stay as-is for
+    # compatibility with existing /home/maxim/vpn compose files.
+    image: acp-agenter:latest
     # Keep the source build here as well: plugin.mjs lives in the repo, so a
     # prebuilt image without it would make the runner invisible to agents.
     # The base compose already has the same build block; this is idempotent.

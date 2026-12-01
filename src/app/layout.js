@@ -17,7 +17,7 @@ const inter = Inter({
 });
 
 export const metadata = {
-  title: "9¾",
+  title: "AcpAgenter",
   description: "9Router community fork: one endpoint for your AI providers.",
   icons: {
     icon: "/favicon.svg",

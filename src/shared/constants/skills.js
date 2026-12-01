@@ -1,7 +1,7 @@
 // Installable agent skills managed by the dashboard and ACP prompt bridge.
 // Remote sources are fixed to this repository; the API never accepts arbitrary URLs.
-const REPO = "decolua/9router";
-const BRANCH = "master";
+const REPO = "yudinmaxim/acp-agenter";
+const BRANCH = "max";
 const RAW_BASE = `https://raw.githubusercontent.com/${REPO}/refs/heads/${BRANCH}/skills`;
 
 export const SKILLS_REPO_URL = `https://github.com/${REPO}`;
