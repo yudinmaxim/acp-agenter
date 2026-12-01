@@ -1,13 +1,128 @@
 # Backlog
 
+## Интерактивный мастер настройки (`acp-agenter` без аргументов)
+
+- Status: planned.
+- Цель: при первом запуске `acp-agenter` (без аргументов) запускается
+  интерактивный мастер (enquirer), который:
+  1. Проверяет зависимости (node, python, docker).
+  2. Настраивает host-runner (init + set-password + systemd).
+  3. Настраивает VPN (выбор канала, ключи).
+  4. Настраивает headroom (проверка pip, установка extras).
+  5. Запускает приложение.
+- Сейчас CLI (`cli/cli.js`) — только лаунчер; мастер нужно добавить.
+- Часть шагов уже реализована: `acp-agenter host-runner setup`.
+
+## Управление демонами через админку
+
+- Status: planned.
+- Цель: в дашборде (`/dashboard/host-runner` или отдельная страница) показывать
+  статус hostrunner-демона (running/stopped, PID, uptime) и кнопки
+  start/stop/restart, а также статус прокси (koda-proxy) и E2E-стека.
+- Реализация: демон пишет `out/daemon.state.json` (PID, startedAt, status);
+  контейнер читает его из ro-маунта. Для start/stop — новый тип сообщения
+  в очереди (`daemon.command.json`) или отдельный механизм (systemd D-Bus
+  недоступен из контейнера, поэтому скорее всего через hostrunner-ctl
+  обёртку или прямой вызов systemctl через hostrunner с новым инструментом).
+- Зависимость: этап 1 npm-дистрибуции (CLI `host-runner setup`).
+
+## ACP providers: полный переход и чистка «имитации провайдеров»
+
+- Status: planned (2026-11-30).
+- Цель: уйти от модели, где ACP-агенты и внешние API эмулируются как «провайдеры»
+  9Router (списки моделей, квоты, capability-флаги, имитация OpenAI-совместимых
+  эндпоинтов), и перейти к нативным ACP-провайдерам: агент запускается как
+  ACP-процесс, общается по ACP, а 9Router выступает только шлюзом/маршрутизатором
+  сессий, а не притворяется провайдером.
+- Почему: имитация создаёт дублирование логики (модельные каталоги, лимиты,
+  ошибки, трансляция запросов), усложняет поддержку и маскирует реальные
+  возможности агентов. Нативный ACP проще и честнее.
+- Шаги:
+  1. Инвентаризация: какие «провайдеры» в 9Router на самом деле ACP-агенты
+     (codex-acp, opencode-acp, koda-acp, cursor-acp, omp-acp, devin-cli) и какие
+     — реальные API-провайдеры (OpenAI, Anthropic, Google, ...).
+  2. Разделение в коде: ACP-провайдеры не должны проходить через `open-sse`
+     provider-registry/capabilities/translator как обычные API. Выделить отдельный
+     путь (ACP executor + session pool) без эмуляции моделей.
+  3. Удалить имитацию: убрать фейковые model catalogs, quota tracking и
+     capability-флаги для ACP-агентов; брать модели/возможности из ACP
+     `session/new`/`initialize` (как уже делается для Koda).
+  4. Унифицировать UX: в дашборде отдельная секция «ACP-агенты», отдельно от
+     «Провайдеры API»; без смешивания.
+  5. Миграция данных: существующие подключения ACP-агентов перенести в новый
+     формат; старые записи пометить deprecated и убрать после переходного периода.
+  6. Тесты: покрыть ACP-путь отдельно; не полагаться на provider-тесты.
+  7. Документация: обновить README/FORK.md, описать, что 9Router — шлюз для
+     ACP-агентов + API-провайдеров, а не эмулятор.
+- Риски: большой объём изменений, регрессии в маршрутизации; нужна поэтапная
+  миграция с сохранением обратной совместимости на переходный период.
+- Этическая заметка: форк MIT-лицензированного проекта. Сохранять copyright
+  notice (decolua and contributors), не присваивать оригинальную работу себе,
+  чётко маркировать форк и авторство, по возможности возвращать полезные
+  исправления в апстрим через небольшие PR. Не использовать бренд/имя
+  оригинала вводящим в заблуждение образом.
+
+## Модульность провайдеров (без пересборки)
+
+- Status: planned (2026-11-30).
+- Цель: каждый провайдер (API или ACP-агент) должен добавляться как отдельный
+  модуль без пересборки роутера: положил модуль в каталог, включил в конфиге —
+  заработало.
+- Идея: единый контракт провайдера-модуля:
+  - манифест (`provider.json`): id, имя, тип (api/acp), capability, entrypoint;
+  - entrypoint — JS-модуль, реализующий интерфейс (init, listModels, chat,
+    healthCheck, ...);
+  - загрузка через динамический `import()` из каталога модулей (например
+    `modules/providers/<id>/`), а не хардкод в `open-sse/providers/registry`.
+- Шаги:
+  1. Выделить интерфейс провайдера (абстрактный класс/TS-интерфейс) и текущие
+     провайдеры привести к нему.
+  2. Сделать загрузчик модулей: сканирование каталога, валидация манифеста,
+     динамический импорт, изоляция ошибок (один сломанный модуль не роняет роутер).
+  3. Конфиг: список включённых модулей в настройках/БД, а не в коде.
+  4. Управление через дашборд: установка/включение/отключение модулей без
+     рестарта (или с горячей перезагрузкой registry).
+  5. Для ACP-агентов — модуль = запуск ACP-процесса + session pool.
+  6. Документация для авторов модулей + пример «hello provider».
+- Польза: новые провайдеры/агенты добавляются без rebuild, форк остаётся
+  расширяемым, меньше конфликтов при синхронизации с апстримом.
+
+## Переименование собранного пакета
+
+- Status: planned (2026-11-30).
+- Цель: раз уж идём своим путём, собранный пакет/образ должны называться
+  по-своему, а не `9router`/`9router-app`, чтобы не путать с оригиналом и
+  избежать случайной перезаписи стоковой версией (`npm i -g 9router`).
+ - Выбранное имя: `AcpAgenter` (проверено: в сети/GitHub/npm не используется;
+   «Agenter» существует только как отдельный Python-SDK, не конфликтует).
+   Подзаголовок/описание: «Multiprovider Agent».
+   UI-бренд можно оставить `9¾` или сменить на `AcpAgenter`.
+- Что переименовать:
+  - `package.json` `name` (сейчас `9router-app`);
+  - Docker image/tag (`9router-acp-ui` и базовые имена);
+  - CLI-пакет (если публикуем);
+  - npm/global-установка и скрипты синхронизации (`9router-fork-sync`);
+  - документация, compose-файлы, имена volume.
+- Важно: не ломать существующие установки — предусмотреть миграцию/алиасы
+  на переходный период.
+
 ## Koda ACP: routing outside the VPN
 
-- Status: deferred by user on 2026-11-29.
+- Status: in progress (2026-11-30).
 - Revisit whether Koda CLI traffic can be routed outside the VPN while keeping
   the rest of 9Router's traffic in its current VPN network namespace.
 - Current diagnostic clue: Koda starts and opens an ACP session, but its
   upstream request can fail with `Connection error`; this may be an egress,
   TLS, or upstream API issue rather than ACP session framing.
-- Evaluate a narrowly scoped external HTTP proxy or a separate Koda worker
-  reachable by 9Router. Do not change broad VPN routing until the networking
-  constraints are understood.
+- Plan (proxy-container, без хоста):
+  1. Запустить прокси в отдельном контейнере `koda-proxy` с прямой сетью
+     (overlay `host-runner/docker-compose.koda-proxy.yml`), без VPN.
+  2. Koda CLI поддерживает `--proxy` флаг — добавлено в executor
+     (`KODA_PROXY` / `HTTP_PROXY` / `HTTPS_PROXY` env).
+  3. KODA_PROXY + HTTP_PROXY/HTTPS_PROXY инжектятся автоматически через compose env.
+     resolveSpawnPlan подхватывает HTTP_PROXY и передаёт его дочернему процессу.
+  4. Проверить, уйдёт ли `Connection error`.
+  5. Если Koda не уважает прокси — fallback: отдельный контейнер
+     koda-acp-worker без VPN + ACP remote bridge.
+- Не менять широкую VPN-маршрутизацию, пока не поняты сетевые ограничения.
+- Прокси запускается через compose, не через hostrunner (жёсткий таймаут).
