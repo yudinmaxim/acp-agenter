@@ -72,6 +72,20 @@
         "E2E_HOST_GATEWAY": "172.20.0.1",
         "PLAYWRIGHT_BROWSERS_PATH": "/var/lib/docker/volumes/9router-acp-data/_data/ms-playwright"
       }
+    },
+    "e2e_stack_up": {
+      "description": "Bootstrap the isolated science-to-regions E2E stack on the host (build SPAs, reset E2E DB, start containers)",
+      "argv": [
+        "/home/maxim/Projects/MIPT/science-to-regions/scripts/e2e-stack.sh"
+      ],
+      "allowedCwd": ["/home/maxim/Projects/MIPT/science-to-regions"],
+      "allowArgs": false,
+      "timeoutMs": 900000,
+      "maxTimeoutMs": 1800000,
+      "env": {
+        "E2E_HOST_GATEWAY": "172.20.0.1",
+        "PATH": "/home/maxim/.nvm/versions/node/v24.19.0/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/home/maxim/.local/bin"
+      }
     }
   }
 }

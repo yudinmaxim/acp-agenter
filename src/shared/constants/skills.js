@@ -26,6 +26,15 @@ export const SKILLS = [
     bundled: true,
   },
   {
+    id: "e2e-stack",
+    name: "E2E-стек science-to-regions",
+    description: "Объясняет, как поднимать и проверять изолированный E2E-стек science-to-regions через hostrunner (e2e_stack_up), какие адреса и требования у него есть и что делать, если E2E API не отвечает.",
+    aliases: ["e2e stack", "e2e-stack", "поднять e2e", "изолированный стек", "e2e api"],
+    source: null,
+    icon: "science",
+    bundled: true,
+  },
+  {
     id: "likec4-dsl",
     name: "LikeC4 — язык архитектурных моделей",
     description: "Справочник по DSL LikeC4 для файлов .c4/.likec4: помогает описывать модель, deployment и диаграммы, а затем проверять синтаксис официальной командой validate.",

@@ -104,7 +104,7 @@ Whitelist живёт **на хосте**, в `~/.9r-host-runner/tools.json` — 
 ```
 
 Шаблон по умолчанию содержит `e2e_playwright`, `e2e_playwright_ui`, `php_test`,
-`php_lint`, `phpstan`, `composer_test`, `e2e_real`.
+`php_lint`, `phpstan`, `composer_test`, `e2e_real`, `e2e_stack_up`.
 
 ### Вспомогательный прокси для Koda (`koda-proxy.js`)
 
@@ -577,3 +577,75 @@ Playwright 1.63: `chromium-1243`); `E2E_HOST_GATEWAY` фиксирует шлю�
 не-root пользователю. Если Playwright падает с «Executable doesn't exist»,
 см. раздел «5. Доступ к браузерам Playwright на хосте».
 
+### Инструмент `e2e_stack_up`
+
+Контейнер 9¾ не видит `docker.sock`, поэтому поднять E2E-стек изнутри
+нельзя. `e2e_real` только проверяет доступность API и падает, если стек
+не запущен. Для поднятия стека на хосте используется отдельный инструмент:
+
+```json
+"e2e_stack_up": {
+  "argv": ["/home/maxim/Projects/MIPT/science-to-regions/scripts/e2e-stack.sh"],
+  "allowedCwd": ["/home/maxim/Projects/MIPT/science-to-regions"],
+  "allowArgs": false,
+  "timeoutMs": 900000,
+  "maxTimeoutMs": 1800000,
+  "env": {
+    "E2E_HOST_GATEWAY": "172.20.0.1",
+    "PATH": "/home/maxim/.nvm/versions/node/v24.19.0/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/home/maxim/.local/bin"
+  }
+}
+```
+
+Скрипт сам последовательно: собирает `account`/`admin` в `artifacts/e2e/www`,
+поднимает контейнеры из `docker-compose.e2e.yml`, сбрасывает отдельную E2E-БД и
+копирует в неё структуру таблиц из dev-БД, накатывает миграции/сидеры и
+проверяет HTTP-адреса. Для копирования структуры должен быть запущен контейнер
+dev-БД `science_regions_db`, а в проекте должны существовать
+`.env.e2e.local` и уже собранный образ `science-to-region-core:latest`.
+Явный `PATH` в `env` нужен, чтобы демон systemd --user гарантированно нашёл
+`docker`, `npm` из nvm и `curl`.
+
+Запуск из контейнера (после регистрации инструмента на хосте):
+
+```json
+{"tool":"e2e_stack_up","cwd":"/home/maxim/Projects/MIPT/science-to-regions","waitMs":0}
+```
+
+`hostrunner_status` покажет ход выполнения, `hostrunner_tail` — вывод сборки
+SPA, миграций и итоговые коды HTTP-проверок. После успешного `ok` можно
+запускать `e2e_real`.
+
+#### Регистрация в уже работающем демоне
+
+Файл `host-runner/tools.json` в репозитории — только шаблон для первого
+`hostrunner-ctl init`; живой whitelist лежит на хосте и не смонтирован в
+контейнер. Добавить инструмент можно через дашборд
+`/dashboard/host-runner` (потребуется пароль дашборда) либо одной командой
+**на хосте**:
+
+```bash
+python3 - <<'PY'
+import json, pathlib
+p = pathlib.Path.home() / '.9r-host-runner/tools.json'
+cfg = json.loads(p.read_text())
+cfg['tools']['e2e_stack_up'] = {
+    'description': 'Bootstrap isolated science-to-regions E2E stack on the host',
+    'argv': ['/home/maxim/Projects/MIPT/science-to-regions/scripts/e2e-stack.sh'],
+    'allowedCwd': ['/home/maxim/Projects/MIPT/science-to-regions'],
+    'allowArgs': False,
+    'timeoutMs': 900000,
+    'maxTimeoutMs': 1800000,
+    'env': {
+        'E2E_HOST_GATEWAY': '172.20.0.1',
+        'PATH': '/home/maxim/.nvm/versions/node/v24.19.0/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/home/maxim/.local/bin',
+    },
+}
+p.write_text(json.dumps(cfg, indent=2) + '\n')
+print('tools:', ', '.join(cfg['tools']))
+PY
+```
+
+Перезапуск демона не нужен: он перечитывает файл по mtime. Проверить
+активный список можно через `./host-runner/hostrunner-ctl status` на хосте или
+через `/dashboard/host-runner` в интерфейсе.
