@@ -24,7 +24,7 @@ import { createShadowTranscript } from "./transcript.js";
 import { getAcpDialogueById, getAcpDialogues, upsertAcpDialogue, deleteAcpDialogue } from "../../src/lib/db/repos/acpDialoguesRepo.js";
 import { trackPendingRequest, saveRequestUsage } from "../../src/lib/usageDb.js";
 import { makeKv } from "../../src/lib/db/helpers/kvStore.js";
-import { agentSkillReceipt, applyAgentSkill } from "../executors/lib/acpCommon.js";
+import { agentSkillReceipt, applyAgentSkill, estimateTokens } from "../executors/lib/acpCommon.js";
 import { ACP_PROMPT_STALL_TIMEOUT_MS } from "../config/runtimeConfig.js";
 
 // In-flight prompts are mirrored into the shared kv store: the dashboard's
@@ -128,6 +128,7 @@ function acpUsageToTokens(usage) {
     total_tokens: total,
     ...(usage.thoughtTokens != null ? { thought_tokens: usage.thoughtTokens } : {}),
     ...(usage.cachedReadTokens != null ? { cached_read_tokens: usage.cachedReadTokens } : {}),
+    ...(usage.estimated_completion ? { completion_tokens_estimated: true } : {}),
   };
 }
 
@@ -689,6 +690,14 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
         if (msg.method === "session/update") {
           armStallTimer();
           const update = msg.params?.update || msg.params;
+          // Koda's prompt result carries only stopReason. Its real input token
+          // count arrives here as provider_usage (the provider's
+          // promptTokenCount) — keep the last one, which is the final turn.
+          if (update?.sessionUpdate === "context_usage_update"
+              && update.source === "provider_usage"
+              && Number.isFinite(update.usedTokens)) {
+            promptUsage = { ...(promptUsage || {}), prompt_tokens: update.usedTokens };
+          }
           log("debug", `child session/update provider=${dialogue.provider} details=${JSON.stringify(summarizeChildUpdate(update))}`);
           if (update) {
             let visibleUpdate = update;
@@ -777,6 +786,11 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       clearTimeout(stallTimer);
       const status = stopReason === "end_turn" ? "200 OK" : "FAILED 502";
       trackPendingRequest(accountingModel, dialogue.provider, dialogue.connectionId, false, status !== "200 OK");
+      // Input-only agents (Koda) leave output blank; a transcript estimate is
+      // better than 0, but must be flagged as an estimate in the raw blob.
+      if (promptUsage?.prompt_tokens && !promptUsage.completion_tokens && assistantText) {
+        promptUsage = { ...promptUsage, completion_tokens: estimateTokens(assistantText), estimated_completion: true };
+      }
       saveRequestUsage({
         provider: dialogue.provider,
         model: accountingModel,
