@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import QuotaWidget from "./QuotaWidget";
+import KodaQuotaCard from "./KodaQuotaCard";
 import HeaderPinToggle from "./HeaderPinToggle";
 import Toggle from "@/shared/components/Toggle";
 import Tooltip from "@/shared/components/Tooltip";
@@ -1118,6 +1119,11 @@ export default function ProviderLimits() {
           Cross-page ordering still follows backend pagination.
         </div>
       )}
+
+      {/* Koda Auth has no connection row — its own card is polled by virtual id. */}
+      <div className="mb-3">
+        <KodaQuotaCard />
+      </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {sortedConnections.map((conn) => {

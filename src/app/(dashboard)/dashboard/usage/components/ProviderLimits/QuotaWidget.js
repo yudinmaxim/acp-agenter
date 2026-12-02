@@ -24,6 +24,7 @@
 import PropTypes from "prop-types";
 import QuotaTable from "./QuotaTable";
 import CursorQuotaWidget from "./CursorQuotaWidget";
+import KodaQuotaWidget from "./KodaQuotaWidget";
 import AgentCostWidget from "./AgentCostWidget";
 
 const AGENT_QUOTA_UNSUPPORTED =
@@ -42,6 +43,11 @@ export default function QuotaWidget({
   // Cursor's billing API answers with its own bars; nothing else sends them.
   if ((provider === "cursor" || provider === "cursor-acp") && quota.spendBars) {
     return <CursorQuotaWidget spendBars={quota.spendBars} planLimits={quota.planLimits} translate={translate} />;
+  }
+
+  // Koda Auth reports model groups with their own account context.
+  if (provider === "koda-acp" && quota.koda) {
+    return <KodaQuotaWidget koda={quota.koda} quotas={visibleQuotas} />;
   }
 
   // A provider with real upstream quotas gets its own windows. This is the

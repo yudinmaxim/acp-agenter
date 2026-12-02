@@ -204,10 +204,18 @@ async function resolveUsage(connectionId, force) {
     // noAuth providers that still have a real usage reader upstream. cursor-acp
 // authenticates to Cursor with the account JWT and its quota — plan spend,
 // bonus spend, utilization — comes from api2.cursor.sh like any other.
-const NOAUTH_USAGE_READERS = ["cursor-acp"];
+const NOAUTH_USAGE_READERS = ["cursor-acp", "koda-acp"];
+
+// File-auth ACP agents have no DB connection row — they are local processes
+// with their own credentials. A stable id equal to the provider id gives the
+// header chips and the quota page something to poll without inventing accounts.
+const VIRTUAL_USAGE_CONNECTIONS = new Set(["koda-acp"]);
 
 // Get connection from database
     connection = await getProviderConnectionById(connectionId);
+    if (!connection && VIRTUAL_USAGE_CONNECTIONS.has(connectionId)) {
+      connection = { id: connectionId, provider: connectionId, authType: "none", isActive: true };
+    }
     if (!connection) {
       return Response.json({ error: "Connection not found" }, { status: 404 });
     }

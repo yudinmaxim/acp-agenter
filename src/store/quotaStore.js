@@ -29,7 +29,12 @@ async function loadChips() {
   const listRes = await fetch("/api/providers/client?pageSize=500");
   if (!listRes.ok) return { chips: [], pins: [] };
   const listBody = await listRes.json();
-  const connections = Array.isArray(listBody?.connections) ? listBody.connections : [];
+  const listed = Array.isArray(listBody?.connections) ? listBody.connections : [];
+  // Koda Auth lives in a file, so the agent has no DB connection row. Use a
+  // stable virtual id — the usage route answers it from the mounted credentials.
+  const connections = listed.some((c) => c.provider === "koda-acp")
+    ? listed
+    : [...listed, { id: "koda-acp", provider: "koda-acp", name: "Koda", isActive: true }];
 
   // Connections the operator asked to keep in the header, whatever else the
   // strip has room for. That is a personal choice, not a measurement, so it is

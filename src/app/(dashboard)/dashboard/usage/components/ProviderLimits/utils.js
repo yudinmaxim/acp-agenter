@@ -451,6 +451,21 @@ export function parseQuotaData(provider, data) {
         normalizedQuotas.push(...normalizeQuotaRows("codex", data.quotas));
         break;
 
+      case "koda-acp":
+        // Koda Auth reports model groups as an array of rows with their own
+        // names; the generic object walker would turn them into "0", "1"…
+        if (Array.isArray(data.quotas)) {
+          data.quotas.forEach((quota) => {
+            normalizedQuotas.push({
+              name: quota.name || quota.modelGroup || "Koda",
+              used: quota.used || 0,
+              total: quota.total || 0,
+              resetAt: quota.resetAt || null,
+            });
+          });
+        }
+        break;
+
       case "kiro":
         if (data.quotas) {
           Object.entries(data.quotas).forEach(([quotaType, quota]) => {
