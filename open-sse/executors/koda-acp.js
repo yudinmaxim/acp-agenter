@@ -18,13 +18,19 @@
 import path from "node:path";
 import os from "node:os";
 import { AcpAgentExecutor } from "./lib/acpBase.js";
+import { getAgentProxyConfig } from "../config/agentProxy.js";
 
 const PROVIDER_ID = "koda-acp";
 const KODA_DEBUG = ["1", "true", "yes", "on"].includes(String(process.env.KODA_ACP_DEBUG || "").toLowerCase());
 
 export class KodaAcpExecutor extends AcpAgentExecutor {
   constructor() {
-    const kodaProxy = process.env.KODA_PROXY || process.env.HTTP_PROXY || process.env.HTTPS_PROXY;
+    // Per-provider setting wins; env vars are only a legacy fallback. With
+    // neither set Koda connects directly (no --proxy flag).
+    const kodaProxy = getAgentProxyConfig(PROVIDER_ID)
+      || process.env.KODA_PROXY
+      || process.env.HTTP_PROXY
+      || process.env.HTTPS_PROXY;
     const proxyArgs = kodaProxy ? ["--proxy", kodaProxy] : [];
     super(PROVIDER_ID, {
       exe: "koda",

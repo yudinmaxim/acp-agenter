@@ -174,6 +174,11 @@ async function attachAcpWebSocketToServer(server) {
       if (agentSettings[targetProvider]?.enabled === false) {
         throw new Error(`ACP provider ${targetProvider} is disabled`);
       }
+      // Proxy is per agent, never global: empty setting means direct egress.
+      const { setAgentProxyConfig } = await import(
+        pathToFileURL(path.join(__dirname, "open-sse", "config", "agentProxy.js")).href
+      );
+      setAgentProxyConfig(targetProvider, agentSettings[targetProvider]?.proxyUrl || null);
       const routedRequest = explicitProvider
         ? request
         : { ...request, model: selector === "default" ? targetProvider : `${targetProvider}/${selector}` };

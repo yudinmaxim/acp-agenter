@@ -13,6 +13,7 @@
  *     defaultModel: string|null,  // selected on new router ACP sessions
  *     modelNames: { [modelId]: string }, // display labels; IDs stay provider-qualified
  *     defaults: { mode, collaboration_mode, thought_level, ... }  // applied per session
+ *     proxyUrl: string|null,   // CONNECT proxy for this agent; absent = direct
  *   }
  */
 
@@ -33,6 +34,7 @@ export async function getAcpAgentSettings(providerId) {
     defaultModel: typeof entry.defaultModel === "string" ? entry.defaultModel : null,
     modelNames: entry.modelNames && typeof entry.modelNames === "object" ? entry.modelNames : {},
     defaults: entry.defaults && typeof entry.defaults === "object" ? entry.defaults : {},
+    proxyUrl: typeof entry.proxyUrl === "string" && entry.proxyUrl.trim() ? entry.proxyUrl.trim() : null,
   };
 }
 
@@ -61,6 +63,21 @@ export async function saveAcpAgentSettings(providerId, patch) {
   }
   if (patch.defaults !== undefined) {
     next.defaults = { ...(current.defaults || {}), ...(patch.defaults || {}) };
+  }
+  if (patch.proxyUrl !== undefined) {
+    const value = typeof patch.proxyUrl === "string" ? patch.proxyUrl.trim() : "";
+    // Only http(s) proxy URLs are accepted — a typo must not silently disable
+    // the agent's network access with no way to see it in the UI.
+    if (value) {
+      let parsed;
+      try { parsed = new URL(value); } catch { parsed = null; }
+      if (!parsed || !["http:", "https:"].includes(parsed.protocol)) {
+        throw new Error("proxyUrl must be an http(s) URL");
+      }
+      next.proxyUrl = value;
+    } else {
+      delete next.proxyUrl;
+    }
   }
 
   all[providerId] = next;

@@ -5,6 +5,7 @@ import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import QuotaWidget from "./QuotaWidget";
 import KodaQuotaCard from "./KodaQuotaCard";
+import DevinQuotaCard from "./DevinQuotaCard";
 import HeaderPinToggle from "./HeaderPinToggle";
 import Toggle from "@/shared/components/Toggle";
 import Tooltip from "@/shared/components/Tooltip";
@@ -1120,9 +1121,10 @@ export default function ProviderLimits() {
         </div>
       )}
 
-      {/* Koda Auth has no connection row — its own card is polled by virtual id. */}
-      <div className="mb-3">
+      {/* Local ACP agents have no connection row — their cards use virtual ids. */}
+      <div className="mb-3 grid grid-cols-1 gap-3 md:grid-cols-2">
         <KodaQuotaCard />
+        <DevinQuotaCard />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

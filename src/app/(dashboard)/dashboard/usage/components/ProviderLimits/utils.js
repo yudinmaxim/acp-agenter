@@ -452,6 +452,7 @@ export function parseQuotaData(provider, data) {
         break;
 
       case "koda-acp":
+      case "devin-cli":
         // Koda Auth reports model groups as an array of rows with their own
         // names; the generic object walker would turn them into "0", "1"…
         if (Array.isArray(data.quotas)) {

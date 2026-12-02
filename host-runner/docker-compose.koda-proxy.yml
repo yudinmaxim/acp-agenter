@@ -22,12 +22,9 @@ services:
   # automatically passes --proxy to the koda CLI.
   9router-acp-ui:
     environment:
-      # Only Koda needs the CONNECT proxy — its upstream is unreachable from
-      # the VPN egress. koda-acp.js passes this as `koda --proxy ...`, so do
-      # NOT set global HTTP(S)_PROXY here: that would send every provider
-      # (including chatgpt.com quota reads) through koda-proxy, whose egress
-      # IP ChatGPT blocks with a 403 "using a VPN" page.
-      KODA_PROXY: "http://koda-proxy:8888"
+      # No proxy env by design: providers connect directly unless the operator
+      # sets a proxy URL in their dashboard card. For Koda, set
+      # http://koda-proxy:8888 there when it must exit outside the VPN.
     volumes:
       # Koda auth lives in the user's home and is device-bound: credentials.json
       # carries a deviceCodeBinding that only matches the co-mounted device.key.

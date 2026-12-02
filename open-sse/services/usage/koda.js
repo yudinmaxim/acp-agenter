@@ -59,13 +59,13 @@ function liveRow(group) {
   };
 }
 
-export async function getKodaUsage() {
+export async function getKodaUsage(options = null) {
   const auth = readCredentials();
   if (!auth) return { message: "Koda Auth credentials not found. Run koda /auth first." };
 
   const baseUrl = String(auth.baseUrl || DEFAULT_AUTH_BASE).replace(/\/+$/, "");
   const proxyUrl = String(process.env.KODA_PROXY || "").trim();
-  const proxyOptions = proxyUrl
+  const proxyOptions = options || (proxyUrl
     ? {
         connectionProxyEnabled: true,
         connectionProxyUrl: proxyUrl,
@@ -73,7 +73,7 @@ export async function getKodaUsage() {
         vercelRelayUrl: "",
         strictProxy: false,
       }
-    : null;
+    : null);
 
   try {
     const res = await proxyAwareFetch(`${baseUrl}${LIMITS_PATH}`, {

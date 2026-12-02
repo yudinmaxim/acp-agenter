@@ -43,6 +43,7 @@ export default function AcpAgentCard({ providerId }) {
   const [modelNames, setModelNames] = useState({});
   const [providerDisabledModels, setProviderDisabledModels] = useState([]);
   const [defaults, setDefaults] = useState({});
+  const [proxyUrl, setProxyUrl] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
@@ -62,6 +63,7 @@ export default function AcpAgentCard({ providerId }) {
       setDefaultModel(data.defaultModel || null);
       setModelNames(data.modelNames || {});
       setDefaults(data.defaults || {});
+      setProxyUrl(data.proxyUrl || "");
     } catch {
       /* keep whatever is on screen */
     }
@@ -286,6 +288,34 @@ export default function AcpAgentCard({ providerId }) {
               </div>
             </>
           )}
+        {/* Per-agent network path: empty means direct (VPN egress in VPN deployments). */}
+        <div className="mt-5 rounded-lg border border-surface-3 p-3">
+          <p className="text-sm font-medium text-text-main">Network proxy</p>
+          <p className="mt-1 text-xs text-text-muted">
+            Leave empty to connect directly. Set an http(s) CONNECT proxy URL to route this agent
+            through it — for example the host proxy at <code>http://koda-proxy:8888</code>.
+          </p>
+          <div className="mt-2 flex items-center gap-2">
+            <input
+              value={proxyUrl}
+              onChange={(event) => setProxyUrl(event.target.value)}
+              onBlur={() => save({ proxyUrl: proxyUrl.trim() || null })}
+              onKeyDown={(event) => { if (event.key === "Enter") save({ proxyUrl: proxyUrl.trim() || null }); }}
+              placeholder="Direct (no proxy)"
+              disabled={saving}
+              className="min-w-0 flex-1 rounded border border-border bg-transparent px-2 py-1 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => save({ proxyUrl: proxyUrl.trim() || null })}
+              disabled={saving}
+              className="rounded border border-border px-2 py-1 text-xs text-text-primary hover:bg-surface-hover disabled:opacity-50"
+            >
+              Apply
+            </button>
+          </div>
+        </div>
+
         </>
       )}
     </Card>

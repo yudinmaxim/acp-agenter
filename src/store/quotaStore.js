@@ -30,11 +30,17 @@ async function loadChips() {
   if (!listRes.ok) return { chips: [], pins: [] };
   const listBody = await listRes.json();
   const listed = Array.isArray(listBody?.connections) ? listBody.connections : [];
-  // Koda Auth lives in a file, so the agent has no DB connection row. Use a
-  // stable virtual id — the usage route answers it from the mounted credentials.
-  const connections = listed.some((c) => c.provider === "koda-acp")
-    ? listed
-    : [...listed, { id: "koda-acp", provider: "koda-acp", name: "Koda", isActive: true }];
+  // Local ACP agents hold their own credentials and have no DB connection row.
+  // Stable virtual ids let the usage route answer from their config files.
+  const virtual = [
+    { id: "koda-acp", name: "Koda" },
+    { id: "devin-cli", name: "Devin" },
+  ];
+  const known = new Set(listed.map((c) => c.id));
+  const connections = [
+    ...listed,
+    ...virtual.filter((v) => !known.has(v.id)).map((v) => ({ ...v, provider: v.id, isActive: true })),
+  ];
 
   // Connections the operator asked to keep in the header, whatever else the
   // strip has room for. That is a personal choice, not a measurement, so it is

@@ -204,12 +204,12 @@ async function resolveUsage(connectionId, force) {
     // noAuth providers that still have a real usage reader upstream. cursor-acp
 // authenticates to Cursor with the account JWT and its quota — plan spend,
 // bonus spend, utilization — comes from api2.cursor.sh like any other.
-const NOAUTH_USAGE_READERS = ["cursor-acp", "koda-acp"];
+const NOAUTH_USAGE_READERS = ["cursor-acp", "koda-acp", "devin-cli"];
 
 // File-auth ACP agents have no DB connection row — they are local processes
 // with their own credentials. A stable id equal to the provider id gives the
 // header chips and the quota page something to poll without inventing accounts.
-const VIRTUAL_USAGE_CONNECTIONS = new Set(["koda-acp"]);
+const VIRTUAL_USAGE_CONNECTIONS = new Set(["koda-acp", "devin-cli"]);
 
 // Get connection from database
     connection = await getProviderConnectionById(connectionId);
@@ -280,6 +280,15 @@ const VIRTUAL_USAGE_CONNECTIONS = new Set(["koda-acp"]);
       vercelRelayUrl: proxyConfig.vercelRelayUrl || "",
       strictProxy: false,
     };
+
+    // ACP agents have no connection row: their proxy choice lives in the
+    // per-agent settings, and an empty choice must mean direct egress.
+    if (hasNoAuthReader && connection.provider !== "cursor-acp") {
+      const { getAcpAgentSettings } = await import("@/lib/acpAgents");
+      const agent = await getAcpAgentSettings(connection.provider);
+      proxyOptions.connectionProxyEnabled = Boolean(agent.proxyUrl);
+      proxyOptions.connectionProxyUrl = agent.proxyUrl || "";
+    }
 
     // Refresh credentials only for OAuth connections (apikey has no token refresh)
     if (isOAuth) {

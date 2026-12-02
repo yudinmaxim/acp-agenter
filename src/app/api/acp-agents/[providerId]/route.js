@@ -87,6 +87,20 @@ export async function PUT(request, { params }) {
     if (body.defaults !== undefined) {
       patch.defaults = sanitizeDefaults(body.defaults);
     }
+    if (body.proxyUrl !== undefined) {
+      if (body.proxyUrl !== null && typeof body.proxyUrl !== "string") {
+        return NextResponse.json({ error: "proxyUrl must be a string or null" }, { status: 400 });
+      }
+      const value = String(body.proxyUrl || "").trim();
+      if (value) {
+        let parsed;
+        try { parsed = new URL(value); } catch { parsed = null; }
+        if (!parsed || !["http:", "https:"].includes(parsed.protocol)) {
+          return NextResponse.json({ error: "proxyUrl must be an http(s) URL" }, { status: 400 });
+        }
+      }
+      patch.proxyUrl = value;
+    }
 
     if (!Object.keys(patch).length) {
       return NextResponse.json({ error: "nothing to save" }, { status: 400 });
