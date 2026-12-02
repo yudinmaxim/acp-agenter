@@ -1,21 +1,14 @@
 <div align="center">
-  <img src="./images/9router.png?1" alt="9Router Dashboard" width="800"/>
+  <img src="./images/9router.png?1" alt="AcpAgenter Dashboard" width="800"/>
   
-  # 9Router - FREE AI Router & Token Saver
+  # AcpAgenter — ACP-агенты + FREE AI Router & Token Saver
   
-  **Never stop coding. Save 20-40% tokens with RTK + auto-fallback to FREE & cheap AI models.**
+  **Форк 9Router: локальные ACP-агенты (Codex, OpenCode, Devin CLI, Koda) как провайдеры, RTK/Headroom token saver и доступ к хосту через HostRunner.**
   
-  **Connect All AI Code Tools (Claude Code, Cursor, Antigravity, Copilot, Codex, Gemini, OpenCode, Cline, OpenClaw...) to 40+ AI Providers & 100+ Models.**
-  
-  [![npm](https://img.shields.io/npm/v/9router.svg)](https://www.npmjs.com/package/9router)
-  [![Downloads](https://img.shields.io/npm/dm/9router.svg)](https://www.npmjs.com/package/9router)
-  [![Docker Pulls](https://img.shields.io/docker/pulls/decolua/9router.svg?logo=docker&label=Docker%20pulls)](https://hub.docker.com/r/decolua/9router)
-  [![GHCR](https://img.shields.io/badge/GHCR-decolua%2F9router-blue?logo=github)](https://github.com/decolua/9router/pkgs/container/9router)
-  [![License](https://img.shields.io/npm/l/9router.svg)](https://github.com/decolua/9router/blob/main/LICENSE)
+  [![GitHub](https://img.shields.io/badge/github-yudinmaxim%2Facp--agenter-blue?logo=github)](https://github.com/yudinmaxim/acp-agenter)
+  [![License](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
-<a href="https://trendshift.io/repositories/22628" target="_blank"><img src="https://trendshift.io/api/badge/repositories/22628" alt="decolua%2F9router | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
-
-[🚀 Quick Start](#-quick-start) • [💡 Features](#-key-features) • [📖 Setup](#-setup-guide) • [🌐 Website](https://9router.com)
+[🧭 О форке](#-что-добавлено-в-форке) • [🛠 HostRunner](./host-runner/README.md) • [📖 Setup](#-setup-guide) • [🔧 Восстановление](./RECOVERY.md)
 
 [🇧🇷 Português (Brasil)](./i18n/README.pt-BR.md) • [🇻🇳 Tiếng Việt](./i18n/README.vi.md) • [🇨🇳 中文](./i18n/README.zh-CN.md) • [🇯🇵 日本語](./i18n/README.ja-JP.md) • [🇷🇺 Русский](./i18n/README.ru.md) • [🇹🇭 ไทย](./i18n/README.th.md) • [🇮🇷 فارسی](./i18n/README.fa_IR.md) • [🇮🇩 Indonesia](./i18n/README.id-ID.md) • [🇪🇸 Español](./i18n/README.es.md) • [🇫🇷 Français](./i18n/README.fr.md)
 
@@ -23,25 +16,40 @@
 
 ---
 
-> ## ⚠️ Это форк — читайте [FORK.md](./FORK.md)
+> ## 🧭 Это форк — AcpAgenter (бывший 9router-max)
 >
-> Личная сборка 9router от `yudinmaxim`. Ветка `max` содержит два добавления,
-> которых нет в апстриме:
+> Репозиторий `yudinmaxim/acp-agenter`, рабочая ветка `acp-experiments`;
+> пакет, CLI и образ называются `acp-agenter`. Апстрим — `decolua/9router`.
 >
-> - **провайдер `cursor-acp` (алиас `ca`)** — работа с локальным `cursor-agent`
->   по Agent Client Protocol; в отличие от api2-провайдера, курсор здесь
->   выполняет инструменты сам. 44 модели снимаются с установленного агента;
-> - **лимиты квоты cursor** — остаток пакета за текущий цикл (Total / API / Auto);
-> - **HTTP/2-клиент cursor** и **общие ACP-хелперы** вынесены в отдельные
->   модули для переиспользования.
+> ### Что добавлено в форке
 >
-> Ветка `master` — нетронутая копия апстрима, `max` — мои изменения поверх
-> `ce4460ef` (v0.5.99).
+> - **ACP-агенты как провайдеры:** `codex-acp`, `opencode-acp`, `devin-cli`,
+>   `koda-acp` — общий ACP WebSocket `/api/acp/ws`, единый каталог моделей и
+>   учёт запросов в дашборде (включая нулевые usage-ответы Koda и квотный чип Codex).
+> - **Koda:** отдельный CONNECT-прокси (`host-runner/koda-proxy.js`) и монтирование
+>   хостовых данных авторизации; `KODA_PROXY` превращается в `koda --proxy`,
+>   остальные провайдеры ходят напрямую.
+> - **HostRunner:** демон на хосте с whitelist инструментов и редактированием
+>   из админки; CLI `acp-agenter host-runner setup|init|status`, в `tools.json` —
+>   `e2e_stack_up` и другие host-инструменты. См. [host-runner/README.md](./host-runner/README.md).
+> - **Token Saver:** Headroom поднимается сам при включении и при старте приложения;
+>   RTK, Caveman и Ponytail — как в апстриме.
+> - **Скиллы:** в комплекте `e2e-stack` (изолированный E2E-стек), `$designmd`,
+>   `$aae`; репозиторий скиллов — `yudinmaxim/acp-agenter@max`.
+> - **Деплой и эксплуатация:** VPN-кит в [deploy/](./deploy/README.md), compose-оверлеи,
+>   runbook восстановления [RECOVERY.md](./RECOVERY.md).
+> - **Ребрендинг:** UI, manifest, package/cli/image — AcpAgenter; в хедере две
+>   ссылки на GitHub (апстрим и форк).
 >
-> **Важно:** `npm i -g 9router` перетирает собранный сервер стоковой версией.
-> Чтобы вернуть форк — `9router-fork-sync` (см. [FORK.md](./FORK.md#не-потеряйте-форк-при-npm-i--g-9router)).
+> **Быстрый старт форка:** `git clone https://github.com/yudinmaxim/acp-agenter.git &&
+> cd acp-agenter && npm install && npm run dev` → `http://localhost:20128/dashboard`.
+> Для VPN-контура — [deploy/README.md](./deploy/README.md).
 >
-> Документация ниже — апстримовская, описывает 9router как продукт.
+> **Важно:** `npm i -g 9router` перетирает собранный сервер стоковой версией —
+> это команда апстрима, не форка. Подробнее в [FORK.md](./FORK.md).
+>
+> Всё ниже — документация апстрима: она описывает 9Router как продукт, а команды
+> `npm i -g 9router` и образы `decolua/9router` относятся к апстриму.
 
 ---
 
@@ -95,6 +103,8 @@ Result: Never stop coding, minimal cost + 20-40% token savings via RTK
 
 ## ⚡ Quick Start
 
+> Ниже — путь установки апстрима; для форка см. шапку README и [FORK.md](./FORK.md).
+
 **1. Install globally:**
 
 ```bash
@@ -121,7 +131,7 @@ Claude Code/Codex/OpenClaw/Cursor/Cline Settings:
 
 **Alternative: run from source (this repository):**
 
-This repository package is private (`9router-app`), so source/Docker execution is the expected local development path.
+This fork is built as `acp-agenter` (CLI binary `acp-agenter`); source and Docker builds from this repository are the expected local path. The `npm i -g 9router` commands above refer to upstream.
 
 ```bash
 cp .env.example .env
