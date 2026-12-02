@@ -1,9 +1,9 @@
 <div align="center">
   <img src="../images/9router.png?1" alt="Панель управления AcpAgenter" width="800"/>
   
-  # AcpAgenter — ACP-агенты + FREE AI Router & Token Saver
+  # AcpAgenter — ACP-агенты, бесплатный роутер и экономия токенов
   
-  **Форк 9Router: локальные ACP-агенты (Codex, OpenCode, Devin CLI, Koda) как провайдеры, RTK/Headroom token saver и доступ к хосту через HostRunner.**
+  **Форк 9Router: локальные ACP-агенты (Codex, OpenCode, Devin CLI, Koda) в роли провайдеров, экономия токенов через RTK/Headroom и доступ к хосту через HostRunner.**
   
   [![GitHub](https://img.shields.io/badge/github-yudinmaxim%2Facp--agenter-blue?logo=github)](https://github.com/yudinmaxim/acp-agenter)
   [![License](https://img.shields.io/badge/license-MIT-green)](../LICENSE)
