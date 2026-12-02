@@ -8,9 +8,7 @@
   [![GitHub](https://img.shields.io/badge/github-yudinmaxim%2Facp--agenter-blue?logo=github)](https://github.com/yudinmaxim/acp-agenter)
   [![License](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
-[🧭 О форке](#-что-добавлено-в-форке) • [🛠 HostRunner](./host-runner/README.md) • [📖 Setup](#-setup-guide) • [🔧 Восстановление](./RECOVERY.md)
-
-[🇧🇷 Português (Brasil)](./i18n/README.pt-BR.md) • [🇻🇳 Tiếng Việt](./i18n/README.vi.md) • [🇨🇳 中文](./i18n/README.zh-CN.md) • [🇯🇵 日本語](./i18n/README.ja-JP.md) • [🇷🇺 Русский](./i18n/README.ru.md) • [🇹🇭 ไทย](./i18n/README.th.md) • [🇮🇷 فارسی](./i18n/README.fa_IR.md) • [🇮🇩 Indonesia](./i18n/README.id-ID.md) • [🇪🇸 Español](./i18n/README.es.md) • [🇫🇷 Français](./i18n/README.fr.md)
+[🇬🇧 English](./README.md) • [🇷🇺 Русский](./i18n/README.ru.md) • [🧭 О форке](#-что-добавлено-в-форке) • [🛠 HostRunner](./host-runner/README.md) • [📖 Setup](#-setup-guide) • [🔧 Восстановление](./RECOVERY.md)
 
 </div>
 

@@ -1,22 +1,22 @@
 <div align="center">
-  <img src="../images/9router.png?1" alt="Панель управления 9Router" width="800"/>
+  <img src="../images/9router.png?1" alt="Панель управления AcpAgenter" width="800"/>
   
-  # 9Router - Free AI Router
+  # AcpAgenter — ACP-агенты + FREE AI Router & Token Saver
   
-  **Никогда не прекращайте кодить. Автоматическая маршрутизация к БЕСПЛАТНЫМ и дешёвым AI-моделям с умным механизмом резервирования.**
+  **Форк 9Router: локальные ACP-агенты (Codex, OpenCode, Devin CLI, Koda) как провайдеры, RTK/Headroom token saver и доступ к хосту через HostRunner.**
   
-  **Бесплатный AI-провайдер для OpenClaw.**
+  [![GitHub](https://img.shields.io/badge/github-yudinmaxim%2Facp--agenter-blue?logo=github)](https://github.com/yudinmaxim/acp-agenter)
+  [![License](https://img.shields.io/badge/license-MIT-green)](../LICENSE)
   
-  <p align="center">
-    <img src="../public/providers/openclaw.png" alt="OpenClaw" width="80"/>
-  </p>
-  
-  [![npm](https://img.shields.io/npm/v/9router.svg)](https://www.npmjs.com/package/9router)
-  [![Downloads](https://img.shields.io/npm/dm/9router.svg)](https://www.npmjs.com/package/9router)
-  [![License](https://img.shields.io/npm/l/9router.svg)](https://github.com/decolua/9router/blob/main/LICENSE)
-  
-  [🚀 Быстрый старт](#-quick-start) • [💡 Возможности](#-key-features) • [📖 Установка](#-setup-guide) • [🌐 Сайт](https://9router.com)
+  [🇬🇧 English](../README.md) • [🇷🇺 Русский](./README.ru.md) • [🧭 О форке](../README.md) • [🛠 HostRunner](../host-runner/README.md) • [📖 Установка](#-setup-guide) • [🔧 Восстановление](../RECOVERY.md)
 </div>
+
+---
+
+> **Это форк [AcpAgenter](../README.md).** Полный список отличий — ACP-агенты,
+> Koda, HostRunner, скиллы и деплой — в [основном README](../README.md).
+> Ниже — документация апстрима: команды `npm i -g 9router` и образы
+> `decolua/9router` относятся к апстриму, не к форку.
 
 ---
 
