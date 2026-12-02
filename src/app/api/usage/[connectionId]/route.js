@@ -166,7 +166,13 @@ export async function GET(request, { params }) {
     const text = await res.text().catch(() => "");
     let body = null;
     try { body = JSON.parse(text); } catch { /* not JSON — pass through */ }
-    if (connectionId && res.ok && body && !body.error) {
+    // A quota-less body is a failed read, not a good one: Codex turns an
+    // upstream 403 into a 200 {message} with no quotas, and caching that would
+    // overwrite the last real numbers and take the header chip away. An empty
+    // `quotas: []` is a legitimate "nothing to report" answer, so only a
+    // missing field counts as no data here.
+    const hasQuotaData = body?.quotas !== undefined || body?.spendBars !== undefined;
+    if (connectionId && res.ok && body && !body.error && hasQuotaData) {
       usageCache.set(connectionId, { body, expiresAt: Date.now() + USAGE_CACHE_TTL_MS });
       return { body, status: res.status };
     }

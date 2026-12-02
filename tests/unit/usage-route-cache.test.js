@@ -106,6 +106,20 @@ describe("the usage route cache", () => {
     expect(usageState.calls).toBe(2);
   });
 
+  it("does not overwrite a good read with a quota-less message body", async () => {
+    const id = await seed();
+    await (await call(id)).json();
+
+    // Codex turns a blocked upstream into a 200 {message} with no quotas.
+    // It must not replace the cached numbers the header chip is drawn from.
+    usageState.value = { message: "Codex connected. Usage API temporarily unavailable (403)." };
+    await (await call(id, true)).json();
+
+    const after = await (await call(id)).json();
+    expect(after.quotas[0].remainingPercentage).toBe(55);
+    expect(usageState.calls).toBe(2);
+  });
+
   it("does not cache a connection that does not exist", async () => {
     const res = await call("00000000-0000-0000-0000-000000000000");
     expect(res.status).toBe(404);

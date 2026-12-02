@@ -76,6 +76,13 @@ describe("picking what a chip shows", () => {
     expect(picked.spent).toBe(100);
   });
 
+  it("keeps a codex chip at 0% when the limit is reached but windows are absent", () => {
+    // A risk chip vanishing exactly when the risk materialises is worse than
+    // showing no numbers: the operator loses the signal they came for.
+    const [picked] = pickHeaderQuotas({ provider: "codex", quotas: {}, limitReached: true }, "codex");
+    expect(picked).toMatchObject({ label: "Limit reached", spent: 100, remaining: 0 });
+  });
+
   it("returns an empty list when there is nothing worth a chip", () => {
     expect(pickHeaderQuotas(null)).toEqual([]);
     expect(pickHeaderQuotas({})).toEqual([]);

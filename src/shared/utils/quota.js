@@ -157,7 +157,15 @@ export function pickHeaderQuotas(payload, provider) {
       tightest = { label: row.name || "quota", remaining, resetAt: row.resetAt || null };
     }
   }
-  if (!tightest) return [];
+  if (!tightest) {
+    // Codex reports a spent window with `limit_reached` but can omit the
+    // window details. A chip exists to flag risk, so it must not disappear
+    // exactly when the limit is reached: show the honest 0% instead.
+    if (payload.limitReached || payload.reviewLimitReached || payload.sparkLimitReached) {
+      return [{ label: "Limit reached", remaining: 0, spent: 100, resetAt: cycleEnd }];
+    }
+    return [];
+  }
   return [{ ...tightest, spent: clampPercent(100 - tightest.remaining) }];
 }
 
