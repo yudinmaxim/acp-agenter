@@ -14,7 +14,7 @@
 
 ---
 
-> ## 🧭 Это форк — AcpAgenter (бывший 9router-max)
+> ## 🧭 AcpAgenter - это форк 9router
 >
 > Репозиторий `yudinmaxim/acp-agenter`, рабочая ветка `acp-experiments`;
 > пакет, CLI и образ называются `acp-agenter`. Апстрим — `decolua/9router`.
