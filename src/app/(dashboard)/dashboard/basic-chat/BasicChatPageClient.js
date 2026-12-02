@@ -202,6 +202,7 @@ export default function BasicChatPageClient() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const fileInputRef = useRef(null);
   const abortRef = useRef(null);
+  const stopRequestedRef = useRef(false);
   const initializedRef = useRef(false);
   const modelMenuRef = useRef(null);
   const historyMenuRef = useRef(null);
@@ -558,6 +559,7 @@ export default function BasicChatPageClient() {
   };
 
   const handleStop = () => {
+    stopRequestedRef.current = true;
     abortRef.current?.abort();
   };
 
@@ -576,6 +578,10 @@ export default function BasicChatPageClient() {
 
     const userText = draft.trim();
     if (!userText && attachments.length === 0) return;
+    // Keep the original text: a failed send must never eat what the operator
+    // typed. The draft is restored on any error, including a lost connection.
+    const retryText = userText;
+    const retryAttachments = [...attachments];
 
     let sessionId = activeSessionId;
     let session = sessions.find((item) => item.id === sessionId);
@@ -625,6 +631,7 @@ export default function BasicChatPageClient() {
     setIsSending(true);
     setStreamingMessageId(assistantMessageId);
     setStreamingText("");
+    stopRequestedRef.current = false;
     abortRef.current?.abort();
     abortRef.current = new AbortController();
 
@@ -711,13 +718,27 @@ export default function BasicChatPageClient() {
       }));
       finalizeSessionTitle(sessionId, userText);
     } catch (error) {
-      if (error.name !== "AbortError") {
-        const errorText = textValue(error?.message || error);
+      const aborted = error?.name === "AbortError";
+      if (aborted && stopRequestedRef.current) {
+        // Stop button: keep whatever streamed, just don't leave it spinning.
         updateSession(sessionId, (currentSession) => ({
           ...currentSession,
-          messages: currentSession.messages.map((message) => (message.id === assistantMessageId ? { ...message, content: message.content || `Error: ${errorText}`, status: "error" } : message)),
+          messages: currentSession.messages.map((message) => (message.id === assistantMessageId ? { ...message, status: "done" } : message)),
           updatedAt: new Date().toISOString(),
         }));
+      } else {
+        const errorText = aborted
+          ? "Connection to the agent was lost. Your message is kept — press Send to retry."
+          : textValue(error?.message || error);
+        updateSession(sessionId, (currentSession) => ({
+          ...currentSession,
+          messages: currentSession.messages.map((message) => (message.id === assistantMessageId ? { ...message, content: message.content || errorText, status: "error" } : message)),
+          updatedAt: new Date().toISOString(),
+        }));
+        // The request may have died before reaching the agent — give the
+        // operator their exact text back so it can be resent verbatim.
+        setDraft((current) => (current && current.trim() ? current : retryText));
+        setAttachments((current) => (current.length ? current : retryAttachments));
         setLoadError(errorText || "Failed to send message.");
       }
     } finally {

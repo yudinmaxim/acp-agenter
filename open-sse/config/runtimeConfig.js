@@ -146,6 +146,13 @@ export const ACP_ADAPTER_INSTALL_TIMEOUT_MS = 180000;
 // would otherwise pay the timeout on each one.
 export const ACP_ADAPTER_RETRY_COOLDOWN_MS = 600000;
 
+// ACP prompt liveness: a child that dies mid-prompt never sends its result,
+// which used to leave promptInFlight set forever and reject every later turn
+// — the operator's next prompt was dropped. Activity from session/update
+// re-arms the timer, so a long but live task is not cut short.
+// Env: ACP_PROMPT_STALL_TIMEOUT_MS.
+export const ACP_PROMPT_STALL_TIMEOUT_MS = envMs("ACP_PROMPT_STALL_TIMEOUT_MS", 15 * 60 * 1000);
+
 // Optional lifecycle tracing for ACP child processes (see acpBase.acpTrace).
 //
 // Off by default: when both are empty nothing is written and the cost is a

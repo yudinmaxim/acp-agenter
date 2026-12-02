@@ -25,6 +25,7 @@ import { getAcpDialogueById, getAcpDialogues, upsertAcpDialogue, deleteAcpDialog
 import { trackPendingRequest, saveRequestUsage } from "../../src/lib/usageDb.js";
 import { makeKv } from "../../src/lib/db/helpers/kvStore.js";
 import { agentSkillReceipt, applyAgentSkill } from "../executors/lib/acpCommon.js";
+import { ACP_PROMPT_STALL_TIMEOUT_MS } from "../config/runtimeConfig.js";
 
 // In-flight prompts are mirrored into the shared kv store: the dashboard's
 // pending-request map is per-process memory, and this server usually runs
@@ -378,7 +379,11 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
         childSessionId: dialogue.childSessionId,
         currentModel: dialogue.currentModel,
         active: true,
-        awareness: dialogue.history?.length || 0,
+        // The live entry's watermark, not the raw history length: a failed
+        // prompt rolls it back so a resumed child replays our history instead
+        // of trusting only what the agent saved on its side.
+        awareness: dialogue.children?.get(dialogue.provider)?.awareness
+          ?? dialogue.history?.length ?? 0,
         lastUsedAt: new Date().toISOString(),
       };
     }
@@ -598,6 +603,13 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       ? Math.max(0, Math.min(Number(activeEntry.awareness) || 0, history.length))
       : history.length;
     const missed = history.slice(seen);
+    // Our history is the source of truth. On failure the child's watermark
+    // must stay at the boundary before this turn, so the user's text is
+    // re-injected into the next child — including one resumed from its own
+    // saved session state, which otherwise ignores our history.
+    const rollbackReplay = () => {
+      if (activeEntry) activeEntry.awareness = seen;
+    };
     let effectivePrompt = prompt;
     if (missed.length) {
       const prefix = buildContextPrefix(missed);
@@ -638,11 +650,24 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     let promptError = null;
     let stopReason = null;
     let promptUsage = null;
+    let stallTimer = null;
+    let armStallTimer = null;
 
     log("info", `session/prompt started provider=${dialogue.provider} model=${accountingModel} promptBlocks=${effectivePrompt.length}`);
 
     let unsubscribePrompt = null;
     const onceResult = new Promise((resolve) => {
+      armStallTimer = () => {
+        clearTimeout(stallTimer);
+        stallTimer = setTimeout(() => {
+          promptError = {
+            code: -32000,
+            message: `agent stopped responding (no update for ${Math.round(ACP_PROMPT_STALL_TIMEOUT_MS / 1000)}s)`,
+          };
+          unsubscribePrompt?.();
+          resolve();
+        }, ACP_PROMPT_STALL_TIMEOUT_MS);
+      };
       const handler = (msg) => {
         if (msg.error) {
           log("error", `child RPC error provider=${dialogue.provider} id=${msg.id ?? "unknown"} code=${msg.error.code ?? "unknown"} message=${String(msg.error.message || "unknown").slice(0, 240)}`);
@@ -662,6 +687,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
           return;
         }
         if (msg.method === "session/update") {
+          armStallTimer();
           const update = msg.params?.update || msg.params;
           log("debug", `child session/update provider=${dialogue.provider} details=${JSON.stringify(summarizeChildUpdate(update))}`);
           if (update) {
@@ -713,12 +739,16 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       };
       unsubscribePrompt = child.onMessage(handler);
     });
+    armStallTimer();
 
     promptResult = child.sendRpc("session/prompt", { sessionId: childSessionId, prompt: effectivePrompt });
 
     if (!promptResult) {
       if (skillKey && shouldInjectSkill) dialogue.appliedSkills = dialogue.appliedSkills.filter((key) => key !== skillKey);
+      clearTimeout(stallTimer);
       unsubscribePrompt?.();
+      rollbackReplay();
+      persist(sessionId, dialogue).catch((err) => log("error", `dialogue persistence failed: ${err?.message || err}`));
       dialogue.promptInFlight = false;
       acpActivity.remove(activityKey).catch(() => {});
       return fail(id, INTERNAL_ERROR, "failed to send session/prompt to child");
@@ -727,6 +757,11 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     try {
       await onceResult;
       if (promptError) {
+        // The user's turn is already in dialogue.history — keep it on disk
+        // with the watermark rolled back, so the next prompt replays it even
+        // when the child is resumed from its own saved session state.
+        rollbackReplay();
+        persist(sessionId, dialogue).catch((err) => log("error", `dialogue persistence failed: ${err?.message || err}`));
         return fail(id, INTERNAL_ERROR, `ACP child prompt failed (${promptError.code ?? "unknown"}): ${String(promptError.message || "unknown error").slice(0, 240)}`);
       }
       const assistantReply = assistantText.trim();
@@ -739,6 +774,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       reply(id, { stopReason });
       log("info", `session/prompt completed provider=${dialogue.provider} stopReason=${stopReason || "unknown"} assistantChars=${assistantText.length}`);
     } finally {
+      clearTimeout(stallTimer);
       const status = stopReason === "end_turn" ? "200 OK" : "FAILED 502";
       trackPendingRequest(accountingModel, dialogue.provider, dialogue.connectionId, false, status !== "200 OK");
       saveRequestUsage({
