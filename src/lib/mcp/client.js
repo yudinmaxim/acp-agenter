@@ -142,7 +142,7 @@ export async function mcpInitialize({ url, headers, timeoutMs = DEFAULT_TIMEOUT_
     params: {
       protocolVersion: MCP_PROTOCOL_VERSION,
       capabilities: {},
-      clientInfo: { name: "9router", version: "1" },
+      clientInfo: { name: "AcpAgenter", version: "1" },
     },
     headers,
     timeoutMs,

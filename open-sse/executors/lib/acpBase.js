@@ -251,7 +251,7 @@ function canonModelName(modelId) {
  * `nine-router/ca/...` — so the catalog has to be screened, not trusted.
  */
 export function isSelfRouted(modelId) {
-  return /(nine-?router|9router|localhost:2012[78]|127\.0\.0\.1:2012[78])/i.test(String(modelId || ""));
+  return /(nine-?router|9router|acp-agenter|localhost:2012[78]|127\.0\.0\.1:2012[78])/i.test(String(modelId || ""));
 }
 
 /**
@@ -1146,7 +1146,7 @@ export class AcpAgentExecutor extends BaseExecutor {
               }
 
               const refuseSelfRoute = () => finish(
-                `ACP: refusing to route back into 9router. The ${label} catalog only offers self-referential models; point the agent at a real upstream, or exclude this provider.`,
+                `ACP: refusing to route back into AcpAgenter. The ${label} catalog only offers self-referential models; point the agent at a real upstream, or exclude this provider.`,
                 "stop",
                 "self_routed"
               );
@@ -1159,7 +1159,7 @@ export class AcpAgentExecutor extends BaseExecutor {
               // The check above only inspects the id we picked. A bare request
               // such as `space-bunny-free` looks harmless while every model the
               // agent actually has is self-routed — the agent would fuzzy-match
-              // it back to its 9router entry and call this gateway again, one
+              // it back to its AcpAgenter entry and call this gateway again, one
               // process per hop. Refuse on the catalog itself, before any model
               // is chosen, so the loop cannot start.
               if (catalog.length && !usableAgentModels(catalog).length) {
@@ -1374,7 +1374,7 @@ export class AcpAgentExecutor extends BaseExecutor {
               // `model`, so the only configId:"model" ever sent is the model
               // THIS request resolved to. If the agent refuses it, running on
               // the agent's own default is how a self-referential loop starts:
-              // ACP children are themselves pointed at 9router models, so the
+              // ACP children are themselves pointed at AcpAgenter models, so the
               // default would call this very gateway again, one process per
               // hop. Fail the turn loudly instead — the caller sees which
               // model was refused rather than paying for a silent recursion.
@@ -1392,7 +1392,7 @@ export class AcpAgentExecutor extends BaseExecutor {
                   finish(
                     `${label} refused the model pin ${JSON.stringify(rejected.value)}: ` +
                     `${msg.error.code}: ${msg.error.message}. Refusing to fall back to the agent's own ` +
-                    `default — it may route back into 9router. Pin a model the agent actually offers.`
+                    `default — it may route back into AcpAgenter. Pin a model the agent actually offers.`
                   );
                   return;
                 }
@@ -1460,7 +1460,7 @@ export class AcpAgentExecutor extends BaseExecutor {
         } else {
           sendRpc("initialize", {
             protocolVersion: 1,
-            clientInfo: { name: "9router", version: clientVersion },
+            clientInfo: { name: "AcpAgenter", version: clientVersion },
             capabilities: {},
             clientCapabilities: this.acp.clientCapabilities || {},
           });

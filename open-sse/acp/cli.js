@@ -93,7 +93,7 @@ async function main() {
     openChild,
     modelCatalog,
     log,
-    clientInfo: { name: "9router", version: "1.0" },
+    clientInfo: { name: "AcpAgenter", version: "1.0" },
   });
 
   transport.onMessage((msg) => {

@@ -147,9 +147,9 @@ const EXECUTION_MODES = new Set(["planning", "development"]);
 
 function modeInstruction(mode) {
   if (mode === "planning") {
-    return "[9Router execution mode: Planning] Analyze the request and relevant project context, then provide a concise actionable plan. Do not edit files or run commands that change project state. Wait for an explicit implementation request.";
+    return "[AcpAgenter execution mode: Planning] Analyze the request and relevant project context, then provide a concise actionable plan. Do not edit files or run commands that change project state. Wait for an explicit implementation request.";
   }
-  return "[9Router execution mode: Development] Carry out the requested implementation in the project, using available tools as appropriate, and summarize the changes.";
+  return "[AcpAgenter execution mode: Development] Carry out the requested implementation in the project, using available tools as appropriate, and summarize the changes.";
 }
 
 function matchingModeValue(option, mode) {
@@ -625,7 +625,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     let shouldInjectSkill = false;
     if (dialogue.skillId && dialogue.skillId !== "none") {
       selectedSkill = resolveSkill ? await resolveSkill(dialogue.skillId) : null;
-      if (!selectedSkill) return fail(id, INVALID_PARAMS, `selected 9Router skill is unavailable: ${dialogue.skillId}`);
+      if (!selectedSkill) return fail(id, INVALID_PARAMS, `selected AcpAgenter skill is unavailable: ${dialogue.skillId}`);
       skillKey = `${dialogue.provider}:${childSessionId}:${selectedSkill.id}`;
       shouldInjectSkill = !(dialogue.appliedSkills || []).includes(skillKey);
       if (shouldInjectSkill) {
@@ -874,7 +874,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     if (!dialogue) return fail(id, INVALID_PARAMS, "session not found");
 
     if (configId === "9router_execution_mode") {
-      if (!EXECUTION_MODES.has(value)) return fail(id, INVALID_PARAMS, `unsupported 9Router execution mode: ${value}`);
+      if (!EXECUTION_MODES.has(value)) return fail(id, INVALID_PARAMS, `unsupported AcpAgenter execution mode: ${value}`);
       dialogue.executionMode = value;
       dialogue.executionModeNative = false;
       if (dialogue.child) {
@@ -895,7 +895,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     if (configId === "9router_skill") {
       if (typeof value !== "string") return fail(id, INVALID_PARAMS, "skill value must be a string");
       if (value !== "none" && !(await resolveSkill?.(value))) {
-        return fail(id, INVALID_PARAMS, `9Router skill is not enabled: ${value}`);
+        return fail(id, INVALID_PARAMS, `AcpAgenter skill is not enabled: ${value}`);
       }
       dialogue.skillId = value;
       dialogue.configOptions = (dialogue.configOptions || []).map((option) =>

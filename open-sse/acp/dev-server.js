@@ -20,7 +20,7 @@ wss.on("connection", (socket) => {
     openChild,
     modelCatalog,
     log,
-    clientInfo: { name: "9¾", version: pkg.version },
+    clientInfo: { name: "AcpAgenter", version: pkg.version },
   });
   socket.on("message", async (data, binary) => {
     if (binary) return socket.close(1003, "text frames required");

@@ -49,7 +49,7 @@ export const ACP_HANDSHAKE_TIMEOUT_MS = 15000;
 
 /** JSON-RPC request id for the probe handshake. Arbitrary, just unique. */
 const PROBE_ID = 1;
-const PROBE_CLIENT = { name: "9router", version: "probe" };
+const PROBE_CLIENT = { name: "AcpAgenter", version: "probe" };
 
 // key: `${providerId}:${deep ? "deep" : "cheap"}` → { at, value }
 const cache = new Map();

@@ -162,7 +162,7 @@ export function createChildFactory({ providerId, spec, resolveContext = async ()
     try {
     initializeId = core.sendRpc("initialize", {
       protocolVersion: PROTOCOL_VERSION,
-      clientInfo: { name: "9router", version: "1.0" },
+      clientInfo: { name: "AcpAgenter", version: "1.0" },
       capabilities: {},
       clientCapabilities: spec.clientCapabilities || {},
     });

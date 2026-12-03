@@ -169,7 +169,7 @@ async function attachAcpWebSocketToServer(server) {
       const targetProvider = explicitProvider || providerIds.find((id) => agentSettings[id]?.enabled !== false && !globallyDisabled.has(id.toLowerCase()));
       if (!targetProvider) throw new Error("No ACP providers are enabled");
       if (globallyDisabled.has(targetProvider.toLowerCase())) {
-        throw new Error(`Provider ${targetProvider} is disabled in 9router`);
+        throw new Error(`Provider ${targetProvider} is disabled in AcpAgenter`);
       }
       if (agentSettings[targetProvider]?.enabled === false) {
         throw new Error(`ACP provider ${targetProvider} is disabled`);
@@ -192,7 +192,7 @@ async function attachAcpWebSocketToServer(server) {
       const sharedNames = new Set(sharedMcpServers.map((server) => server.name).filter(Boolean));
       const clientMcpServers = requestedMcpServers.filter((server) => {
         if (!server?.name || !sharedNames.has(server.name)) return true;
-        log("warn", `ACP MCP name collision provider=${targetProvider} name=${server.name}; using the 9Router registry entry`);
+        log("warn", `ACP MCP name collision provider=${targetProvider} name=${server.name}; using the AcpAgenter registry entry`);
         return false;
       });
       const mcpServers = [...sharedMcpServers, ...clientMcpServers];
@@ -252,7 +252,7 @@ async function attachAcpWebSocketToServer(server) {
         id: "9router_skill",
         category: "skill",
         type: "select",
-        name: "9Router skill",
+        name: "AcpAgenter skill",
         currentValue: dialogue?.skillId || "none",
         options: [
           { value: "none", name: "No skill" },
@@ -267,7 +267,7 @@ async function attachAcpWebSocketToServer(server) {
       extraOptions,
       resolveSkill: resolveEnabledAgentSkillById,
       log,
-      clientInfo: { name: "9¾", version: pkg.version },
+      clientInfo: { name: "AcpAgenter", version: pkg.version },
     });
     console.error(`[ACP WebSocket] Attached to /api/acp/ws providers=${providerIds.join(",")}`);
   } catch (err) {
