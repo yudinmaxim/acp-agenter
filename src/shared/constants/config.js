@@ -3,7 +3,7 @@ import pkg from "../../../package.json" with { type: "json" };
 // App configuration
 export const APP_CONFIG = {
   name: "AcpAgenter",
-  description: "9Router community fork",
+  description: "AcpAgenter fork",
   version: pkg.version,
 };
 

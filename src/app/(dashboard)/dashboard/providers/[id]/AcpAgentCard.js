@@ -188,7 +188,7 @@ export default function AcpAgentCard({ providerId }) {
       <div className="mb-4 rounded-lg border border-surface-3 p-3">
         <Toggle
           label="Enable this agent in ACP"
-          description="When off, the agent is hidden from ACP clients and cannot receive ACP sessions. This does not change its general 9router provider status."
+          description="When off, the agent is hidden from ACP clients and cannot receive ACP sessions. This does not change its general AcpAgenter provider status."
           checked={enabled}
           disabled={saving || !installed}
           onChange={(value) => {

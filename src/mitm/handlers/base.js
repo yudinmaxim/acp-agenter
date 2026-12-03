@@ -70,7 +70,7 @@ async function pipeSSE(routerRes, res, dumper) {
  * Reads SSE data: lines, parses JSON, calls transformFn(parsed, state),
  * and writes returned SSE strings to the client response.
  *
- * @param {Response} routerRes - Fetch Response from 9Router
+ * @param {Response} routerRes - Fetch Response from AcpAgenter
  * @param {http.ServerResponse} res - Client response
  * @param {Function} transformFn - (parsedChunk, state) => string|string[]|null
  * @param {object} state - Mutable state object shared across chunks and flush
@@ -149,7 +149,7 @@ async function pipeTransformedSSE(routerRes, res, transformFn, state) {
  * Reads SSE data: lines, parses JSON, calls transformFn(parsed, state),
  * and writes returned Uint8Array frames to the client response.
  *
- * @param {Response} routerRes - Fetch Response from 9Router
+ * @param {Response} routerRes - Fetch Response from AcpAgenter
  * @param {http.ServerResponse} res - Client response
  * @param {Function} transformFn - (parsedChunk, state) => Uint8Array|Uint8Array[]|null
  * @param {object} state - Mutable state object shared across chunks and flush

@@ -45,7 +45,7 @@ export const SKILLS = [
   {
     id: "9router",
     name: "9Router — подключение и обзор",
-    description: "Объясняет настройку 9Router, авторизацию, поиск моделей и доступные API-возможности.",
+    description: "Объясняет настройку AcpAgenter, авторизацию, поиск моделей и доступные API-возможности.",
     source: `${RAW_BASE}/9router/SKILL.md`,
     icon: "hub",
   },
@@ -59,7 +59,7 @@ export const SKILLS = [
   {
     id: "9router-image",
     name: "Генерация изображений",
-    description: "Помогает создавать изображения через подключённые модели и endpoint генерации изображений 9Router.",
+    description: "Помогает создавать изображения через подключённые модели и endpoint генерации изображений AcpAgenter.",
     aliases: ["генерации изображений", "создание изображений"],
     source: `${RAW_BASE}/9router-image/SKILL.md`,
     icon: "image",
@@ -67,7 +67,7 @@ export const SKILLS = [
   {
     id: "9router-video",
     name: "Генерация видео",
-    description: "Описывает создание видео через доступный в 9Router сервис Grok Imagine.",
+    description: "Описывает создание видео через доступный в AcpAgenter сервис Grok Imagine.",
     aliases: ["генерации видео", "создание видео"],
     source: `${RAW_BASE}/9router-video/SKILL.md`,
     icon: "movie",
@@ -83,7 +83,7 @@ export const SKILLS = [
   {
     id: "9router-stt",
     name: "Распознавание речи",
-    description: "Показывает, как передать аудио на транскрибацию и получить текст через API 9Router.",
+    description: "Показывает, как передать аудио на транскрибацию и получить текст через API AcpAgenter.",
     aliases: ["распознавание речи", "транскрибация аудио"],
     source: `${RAW_BASE}/9router-stt/SKILL.md`,
     icon: "mic",
@@ -99,7 +99,7 @@ export const SKILLS = [
   {
     id: "9router-web-search",
     name: "Поиск в интернете",
-    description: "Показывает, как выполнять веб-поиск через подключённые поисковые сервисы 9Router.",
+    description: "Показывает, как выполнять веб-поиск через подключённые поисковые сервисы AcpAgenter.",
     aliases: ["поиск в интернете", "поиска в интернете", "веб-поиск"],
     source: `${RAW_BASE}/9router-web-search/SKILL.md`,
     icon: "search",

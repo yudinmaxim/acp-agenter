@@ -32,7 +32,7 @@ const checkForgeInstalled = async () => {
 
 const has9RouterConfig = (content) => {
   if (!content) return false;
-  return content.includes("managed by 9Router") || content.includes("localhost:20128");
+  return content.includes("managed by AcpAgenter") || content.includes("localhost:20128");
 };
 
 const readConfig = async () => {
@@ -102,7 +102,7 @@ export async function POST(request) {
       model: model || "provider/model-id",
     };
 
-    const header = "# Forge config — managed by 9Router\n\n";
+    const header = "# Forge config — managed by AcpAgenter\n\n";
     const content = header + stringifyTOML(existing);
 
     await fs.writeFile(configPath, content, "utf-8");
@@ -136,7 +136,7 @@ export async function DELETE() {
       await fs.writeFile(configPath, stringifyTOML(existing), "utf-8");
     }
 
-    return NextResponse.json({ success: true, message: "9Router removed from ForgeCode" });
+    return NextResponse.json({ success: true, message: "AcpAgenter removed from ForgeCode" });
   } catch (err) {
     return NextResponse.json({ error: { message: err.message } }, { status: 500 });
   }
