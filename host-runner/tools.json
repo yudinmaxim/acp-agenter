@@ -109,7 +109,7 @@
     "docker_compose_ps": {
       "description": "Show the VPN 9router compose stack status",
       "argv": [
-        "docker", "compose", "-p", "vpn",
+        "docker-compose", "-p", "vpn",
         "-f", "/home/maxim/vpn/docker-compose.yml",
         "-f", "/home/maxim/vpn/docker-compose.vpn.yml",
         "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml",
@@ -122,7 +122,7 @@
     "docker_compose_build": {
       "description": "Rebuild a service of the VPN 9router compose stack (service name as the only argument)",
       "argv": [
-        "docker", "compose", "-p", "vpn",
+        "docker-compose", "-p", "vpn",
         "-f", "/home/maxim/vpn/docker-compose.yml",
         "-f", "/home/maxim/vpn/docker-compose.vpn.yml",
         "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml",
@@ -136,7 +136,7 @@
     "docker_compose_up": {
       "description": "Recreate a service of the VPN 9router compose stack (service name as the only argument)",
       "argv": [
-        "docker", "compose", "-p", "vpn",
+        "docker-compose", "-p", "vpn",
         "-f", "/home/maxim/vpn/docker-compose.yml",
         "-f", "/home/maxim/vpn/docker-compose.vpn.yml",
         "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml",
@@ -149,7 +149,7 @@
     "docker_compose_restart": {
       "description": "Restart a service of the VPN 9router compose stack (service name as the only argument)",
       "argv": [
-        "docker", "compose", "-p", "vpn",
+        "docker-compose", "-p", "vpn",
         "-f", "/home/maxim/vpn/docker-compose.yml",
         "-f", "/home/maxim/vpn/docker-compose.vpn.yml",
         "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml",

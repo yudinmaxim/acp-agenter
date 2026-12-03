@@ -41,7 +41,7 @@ done
 
 ```bash
 cd /home/maxim/vpn
-docker compose -p vpn \
+docker-compose -p vpn \
   -f docker-compose.yml \
   -f docker-compose.vpn.yml \
   -f /home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml \
@@ -54,7 +54,7 @@ docker compose -p vpn \
 
 ```bash
 cd /home/maxim/vpn
-docker compose -p vpn \
+docker-compose -p vpn \
   -f docker-compose.yml \
   -f docker-compose.vpn.yml \
   -f /home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml \

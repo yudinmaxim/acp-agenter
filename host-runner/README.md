@@ -117,10 +117,10 @@ Whitelist живёт **на хосте**, в `~/.9r-host-runner/tools.json` — 
 | `docker_ps` | список контейнеров (имя, статус, порты), без аргументов |
 | `docker_inspect` | `docker inspect <name-or-id>` |
 | `docker_logs` | последние 200 строк лога контейнера |
-| `docker_compose_ps` | статус стека VPN (`docker compose -p vpn … ps`) |
-| `docker_compose_build` | `docker compose … build <service>` |
-| `docker_compose_up` | `docker compose … up -d <service>` |
-| `docker_compose_restart` | `docker compose … restart <service>` |
+| `docker_compose_ps` | статус стека VPN (`docker-compose -p vpn … ps`) |
+| `docker_compose_build` | `docker-compose … build <service>` |
+| `docker_compose_up` | `docker-compose … up -d <service>` |
+| `docker_compose_restart` | `docker-compose … restart <service>` |
 | `docker_exec_read` | только read-only команды внутри `9router-acp-ui` / `koda-proxy` |
 
 Compose-инструменты используют фиксированный набор `-f`-файлов (базовый VPN
@@ -208,14 +208,14 @@ journalctl --user -u 9r-host-runner -f
 cd /home/maxim/vpn
 
 # канал OpenVPN (gluetun):
-docker compose -p vpn \
+docker-compose -p vpn \
   -f docker-compose.yml \
   -f docker-compose.vpn.yml \
   -f /home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml \
   up -d 9router-acp-ui
 
 # канал Hysteria2 (singbox) — вместо второго файла:
-docker compose -p vpn \
+docker-compose -p vpn \
   -f docker-compose.yml \
   -f docker-compose.vpn-hiddify.yml \
   -f /home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml \
@@ -294,7 +294,7 @@ docker run --rm \
 
 ```bash
 cd /home/maxim/vpn
-docker compose -p vpn \
+docker-compose -p vpn \
   -f docker-compose.yml \
   -f docker-compose.vpn.yml \
   -f /home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml \
