@@ -621,7 +621,12 @@ async function showInterfaceMenu(latestVersion) {
     serverUrl = `http://${displayHost}:${port}`;
   }
 
-  const subtitle = `🚀 Server: \x1b[32m${serverUrl}\x1b[0m`;
+  let subtitle = `🚀 Server: \x1b[32m${serverUrl}\x1b[0m`;
+  // First launch: point the operator at the in-dashboard setup wizard instead
+  // of duplicating the setup flow in the terminal.
+  if (!fs.existsSync(path.join(os.homedir(), ".9r-host-runner", "tools.json"))) {
+    subtitle += "\n   🧭 First launch: open the dashboard and run Setup — it explains every switch.";
+  }
 
   const menuItems = [];
 
