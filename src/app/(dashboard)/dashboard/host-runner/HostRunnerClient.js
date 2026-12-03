@@ -102,6 +102,10 @@ export default function HostRunnerClient() {
   // Never persisted and cleared after every save: it only exists long enough to
   // sign one message.
   const [password, setPassword] = useState("");
+  // Rejected agent calls waiting for an explicit operator decision.
+  const [pending, setPending] = useState([]);
+  const [approvalArgv, setApprovalArgv] = useState({});
+  const [approving, setApproving] = useState("");
 
   // Command lines are kept as free text while editing: re-parsing argv on every
   // keystroke would fight the user (an unbalanced quote would wipe the field).
@@ -164,6 +168,22 @@ export default function HostRunnerClient() {
             ]),
           ),
         );
+        // Approval requests live in the daemon's read-only out mount.
+        try {
+          const pr = await fetch("/api/host-runner/pending", { cache: "no-store" });
+          if (pr.ok && !cancelled) {
+            const pd = await pr.json();
+            const list = Array.isArray(pd.requests) ? pd.requests : [];
+            setPending(list);
+            setApprovalArgv(
+              Object.fromEntries(
+                list.map((r) => [r.fingerprint, formatArgv(Array.isArray(r.args) ? r.args : [])]),
+              ),
+            );
+          }
+        } catch {
+          /* no approval queue available — keep the page usable */
+        }
         setLoadError("");
       } catch {
         if (!cancelled) setLoadError("Не удалось загрузить whitelist");
@@ -288,6 +308,53 @@ export default function HostRunnerClient() {
     }
   };
 
+  // Approve one exact request (tool + args + cwd). The daemon keys approvals by
+  // a fingerprint of those fields, so no wildcard is ever granted.
+  const approve = async (req) => {
+    if (!config) return;
+    if (!password) {
+      setFormError("Введите пароль дашборда, чтобы подтвердить запрос.");
+      return;
+    }
+    const argv = parseCommandLine(approvalArgv[req.fingerprint] ?? "");
+    if (!argv.length) {
+      setFormError("Укажите команду, которую разрешить агенту.");
+      return;
+    }
+    setApproving(req.fingerprint);
+    setFormError("");
+    try {
+      const approvedRequests = {
+        ...(config.approvedRequests || {}),
+        [req.fingerprint]: {
+          tool: req.tool,
+          args: Array.isArray(req.args) ? req.args : [],
+          cwd: req.cwd,
+          argv,
+          approvedAt: new Date().toISOString(),
+        },
+      };
+      const res = await fetch("/api/host-runner/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          config: { ...config, approvedRequests },
+          password,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Не удалось одобрить запрос");
+      setConfig(data.config);
+      setPassword("");
+      notify.success("Запрос одобрен — агент может повторить вызов");
+      setRefreshKey((k) => k + 1);
+    } catch (error) {
+      setFormError(error.message);
+    } finally {
+      setApproving("");
+    }
+  };
+
   if (loading)
     return <div className="p-6 text-sm text-text-muted">Загрузка…</div>;
 
@@ -326,6 +393,69 @@ export default function HostRunnerClient() {
             Демон ответил, но сохранение сейчас отключено. Нажмите «Обновить»,
             чтобы обновить его состояние.
           </p>
+        </Card>
+      )}
+
+      {pending.length > 0 && (
+        <Card className="p-4 border border-yellow-500/40">
+          <h2 className="text-sm font-semibold text-text-main">
+            Запросы на согласование
+          </h2>
+          <p className="mt-1 text-xs text-text-muted">
+            Агент пытался выполнить команду, которой нет в whitelist. Проверьте
+            argv и нажмите «Одобрить» — после этого **тот же** вызов будет
+            разрешён; подстановки и wildcards не выдаются.
+          </p>
+          <div className="mt-3 space-y-3">
+            {pending.map((req) => {
+              const approved = Boolean(
+                config?.approvedRequests?.[req.fingerprint],
+              );
+              return (
+                <div key={req.fingerprint} className="rounded-lg border border-border p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-text-main">
+                        {String(req.tool || "unknown")}
+                      </p>
+                      <p className="mt-1 break-all font-mono text-[11px] text-text-muted">
+                        cwd: {String(req.cwd || "")}
+                      </p>
+                      <p className="mt-1 break-all text-[11px] text-text-muted">
+                        Причина: {String(req.reason || "")}
+                      </p>
+                      <p className="mt-1 font-mono text-[10px] text-text-muted">
+                        fingerprint: {String(req.fingerprint || "").slice(0, 16)}
+                      </p>
+                    </div>
+                    {approved && <Badge variant="success" size="sm">Одобрено</Badge>}
+                  </div>
+                  <input
+                    value={approvalArgv[req.fingerprint] ?? ""}
+                    onChange={(e) =>
+                      setApprovalArgv((prev) => ({
+                        ...prev,
+                        [req.fingerprint]: e.target.value,
+                      }))
+                    }
+                    disabled={approving === req.fingerprint || !writable}
+                    placeholder="Точная команда, которую разрешить"
+                    className="mt-2 w-full rounded border border-border bg-transparent px-2 py-1 font-mono text-[11px]"
+                  />
+                  {!approved && (
+                    <Button
+                      size="sm"
+                      className="mt-2"
+                      disabled={approving === req.fingerprint || !writable}
+                      onClick={() => approve(req)}
+                    >
+                      Одобрить и зафиксировать
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </Card>
       )}
 

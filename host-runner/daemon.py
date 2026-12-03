@@ -159,6 +159,20 @@ def is_inside(path: str, root: str) -> bool:
         return False
 
 
+APPROVALS_DIR_NAME = "approvals"
+
+
+def request_fingerprint(request) -> str:
+    """Stable identity of one exact request: tool + args + cwd, never free text."""
+    parts = {
+        "tool": request.get("tool"),
+        "args": request.get("args", []),
+        "cwd": request.get("cwd"),
+    }
+    raw = json.dumps(parts, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 def validate_request(request, config: dict) -> dict:
     if not isinstance(request, dict):
         raise ValueError("request must be an object")
@@ -166,6 +180,30 @@ def validate_request(request, config: dict) -> dict:
     job_id = request.get("id")
     if not isinstance(job_id, str) or not ID_RE.match(job_id):
         raise ValueError("invalid job id")
+
+    # An operator-approved request is exact: same tool, args and cwd. No
+    # wildcards, so approving one command cannot widen into arbitrary exec.
+    approved = config.get("approvedRequests") or {}
+    if isinstance(approved, dict) and isinstance(request.get("tool"), str):
+        record = approved.get(request_fingerprint(request))
+        if isinstance(record, dict) and record.get("tool") == request.get("tool") \
+                and record.get("args") == request.get("args", []) \
+                and record.get("cwd") == request.get("cwd"):
+            argv = [str(a) for a in (record.get("argv") or []) if isinstance(a, str) and a]
+            if argv:
+                real_cwd = os.path.realpath(str(record["cwd"]))
+                roots = [os.path.realpath(os.path.expanduser(str(r))) for r in config["allowedRoots"]]
+                if not any(is_inside(real_cwd, root) for root in roots):
+                    raise ValueError("approved cwd is outside allowedRoots")
+                return {
+                    "id": job_id,
+                    "tool": str(record["tool"]),
+                    "cwd": str(record["cwd"]),
+                    "argv": argv,
+                    "timeoutMs": int(config["defaultTimeoutMs"]),
+                    "requester": str(request.get("requester", "acp-agent"))[:200],
+                    "approved": True,
+                }
 
     tool_name = request.get("tool")
     if not isinstance(tool_name, str) or tool_name not in config["tools"]:
@@ -561,22 +599,41 @@ def run_job(claim: Path, holder: ConfigHolder, in_dir: Path, out_dir: Path) -> N
         job = validate_request(request, config)
     except Exception as exc:
         if isinstance(job_id, str) and ID_RE.match(job_id):
+            fingerprint = request_fingerprint(request)
             payload = {
                 "id": job_id,
                 "status": "rejected",
                 "error": str(exc),
+                "fingerprint": fingerprint,
+                "hint": "Ask the operator to approve this request in the dashboard (Hostrunner → Approval requests), then retry.",
                 "exitCode": None,
                 "durationMs": 0,
                 "stdoutTail": "",
                 "stderrTail": "",
             }
             publish_result(out_dir, job_id, payload)
-            audit(config, {"id": job_id, "tool": request.get("tool"), "status": "rejected", "error": str(exc)})
+            approvals_dir = out_dir / APPROVALS_DIR_NAME
+            try:
+                approvals_dir.mkdir(parents=True, exist_ok=True)
+                write_json_atomic(approvals_dir, f"{fingerprint}.json", {
+                    "kind": "approval_request",
+                    "fingerprint": fingerprint,
+                    "id": job_id,
+                    "tool": request.get("tool"),
+                    "args": request.get("args", []),
+                    "cwd": request.get("cwd"),
+                    "requester": str(request.get("requester", "acp-agent"))[:200],
+                    "reason": str(exc),
+                    "createdAt": now_iso(),
+                })
+            except OSError as write_exc:
+                print(f"[hostrunner] cannot publish approval request: {write_exc}", flush=True)
+            audit(config, {"id": job_id, "tool": request.get("tool"), "status": "rejected", "error": str(exc), "fingerprint": fingerprint})
             clear_cancel(in_dir, job_id)
         claim.unlink(missing_ok=True)
         return
 
-    tool = config["tools"][job["tool"]]
+    tool = {} if job.get("approved") else config["tools"][job["tool"]]
     env = build_env(config, tool)
     log_path = out_dir / f"{job_id}.log"
     stdout_chunks: list[bytes] = []
