@@ -166,6 +166,15 @@
       ],
       "argPattern": "^[A-Za-z0-9_./:=@ -]+$",
       "timeoutMs": 60000
+    },
+    "docker_artisan_core": {
+      "description": "Run an allowlisted Laravel Artisan command inside the science-to-regions `core` container on the host (migrate, migrate:status, db:seed, route:list, about, --version)",
+      "argv": [
+        "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-artisan-core.sh"
+      ],
+      "argPattern": "^[A-Za-z0-9_:./=@-]+$",
+      "timeoutMs": 600000,
+      "maxTimeoutMs": 1800000
     }
   }
 }

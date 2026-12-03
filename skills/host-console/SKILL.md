@@ -22,6 +22,7 @@ description: Use when a task needs a command on the host — Docker, Compose, ho
 | `docker_compose_up` | `docker-compose … up -d <service>` |
 | `docker_compose_restart` | `docker-compose … restart <service>` |
 | `docker_exec_read` | read-only команды внутри `9router-acp-ui` / `koda-proxy` |
+| `docker_artisan_core` | allowlisted Artisan внутри сервиса `core` dev-стека science-to-regions: `--version`, `migrate`, `migrate:status`, `db:seed`, `route:list`, `about` |
 | `e2e_stack_up` | поднять изолированный E2E-стек science-to-regions |
 | `e2e_real` | реальные E2E-тесты (Playwright) на хосте |
 | `php_test` / `php_lint` / `phpstan` / `composer_test` | PHP-инструменты хоста |
@@ -34,7 +35,12 @@ Compose-инструменты используют фиксированный �
 
 ```json
 {"tool":"docker_ps","cwd":"/home/maxim/Projects","waitMs":0}
+{"tool":"docker_artisan_core","cwd":"/home/maxim/Projects","args":["db:seed","--class=AdminSeeder","--force"],"waitMs":0}
 ```
+
+`docker_compose_exec` как отдельного инструмента **нет**: произвольный exec —
+это выполнение кода в контейнере, поэтому для Laravel открыт только узкий
+`docker_artisan_core`. Для E2E-стека сиды ставит `e2e_stack_up`.
 
 Долгие задачи (`docker_compose_build`, `e2e_stack_up`, `e2e_real`) запускай с
 `waitMs: 0`, затем опрашивай `hostrunner_status` и читай `hostrunner_tail`.

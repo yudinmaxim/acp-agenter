@@ -122,13 +122,16 @@ Whitelist живёт **на хосте**, в `~/.9r-host-runner/tools.json` — 
 | `docker_compose_up` | `docker-compose … up -d <service>` |
 | `docker_compose_restart` | `docker-compose … restart <service>` |
 | `docker_exec_read` | только read-only команды внутри `9router-acp-ui` / `koda-proxy` |
+| `docker_artisan_core` | allowlisted Artisan в сервисе `core` science-to-regions (`migrate`, `db:seed`, `--version`, …) |
 
 Compose-инструменты используют фиксированный набор `-f`-файлов (базовый VPN
 compose + hostrunner + koda-proxy overlay); аргументом принимается только имя
 сервиса. `docker_exec_read` — обёртка `docker-exec-read.sh`: без шелла, только
 разрешённые контейнеры и команды `printenv/ls/cat/grep/head/tail/stat/find/…`.
-Произвольный `docker run`, монтирование хоста и запись в контейнеры через этот
-пул **недоступны** — это осознанный предел для агента.
+Произвольный `docker run`, монтирование хоста и произвольный exec в контейнеры
+через этот пул **недоступны** — это осознанный предел для агента. Единственное
+исключение — узкий `docker_artisan_core`: только перечисленные команды Artisan
+в сервисе `core` (обёртка `docker-artisan-core.sh` без шелла).
 
 Живой whitelist лежит **на хосте** в `~/.9r-host-runner/tools.json` и не виден
 из контейнера. Демон теперь **сам восстанавливает** недостающие `docker_*`
