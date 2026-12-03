@@ -148,28 +148,6 @@ URL по умолчанию:
 
 ---
 
-## 🎥 Видео-руководство
-
-<div align="center">
-
-### 📺 Полное руководство по настройке - AcpAgenter + Claude Code БЕСПЛАТНО
-
-[![Настройка 9Router + Claude Code](https://img.youtube.com/vi/raEyZPg5xE0/maxresdefault.jpg)](https://www.youtube.com/watch?v=raEyZPg5xE0)
-
-**🎬 Полное пошаговое руководство:**
-- ✅ Установка и настройка AcpAgenter
-- ✅ Настройка Claude Sonnet 4.5 БЕСПЛАТНО
-- ✅ Интеграция с Claude Code
-- ✅ Тестирование кода вживую
-
-**⏱️ Длительность:** 20 минут | **👥 Автор:** Сообщество разработчиков
-
-[▶️ Смотреть на YouTube](https://www.youtube.com/watch?v=o3qYCyjrFYg)
-
-</div>
-
----
-
 ## 🛠️ Поддерживаемые CLI-инструменты
 
 AcpAgenter бесшовно работает со всеми основными AI-инструментами для кодинга:
