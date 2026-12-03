@@ -61,7 +61,7 @@ export default function SkillsPage() {
       <Card padding="md">
         <h2 className="text-sm font-semibold text-text-main">Скиллы для ACP-агентов</h2>
         <p className="text-xs text-text-muted mt-1">
-          Включённый скилл передаётся ACP-агенту, когда вы явно просите его применить: например, <code>$aae</code> для оптимизации, <code>$designmd</code> для работы по дизайн-системе проекта или <code>$e2e-stack</code> для поднятия и проверки изолированного E2E-стека.
+          Включённый скилл передаётся ACP-агенту, когда вы явно просите его применить: например, <code>$aae</code> для оптимизации, <code>$designmd</code> для работы по дизайн-системе проекта или <code>$host-console</code> для команд хоста (Docker, E2E, тесты).
         </p>
       </Card>
 

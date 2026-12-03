@@ -26,12 +26,16 @@ export const SKILLS = [
     bundled: true,
   },
   {
-    id: "e2e-stack",
-    name: "E2E-стек science-to-regions",
-    description: "Объясняет, как поднимать и проверять изолированный E2E-стек science-to-regions через hostrunner (e2e_stack_up), какие адреса и требования у него есть и что делать, если E2E API не отвечает.",
-    aliases: ["e2e stack", "e2e-stack", "поднять e2e", "изолированный стек", "e2e api"],
+    id: "host-console",
+    name: "Консоль хоста (hostrunner, Docker, E2E)",
+    description: "Объясняет, как выполнять команды на хосте из контейнера через hostrunner: Docker/Compose, read-only exec, тесты, а также подъём и проверку изолированного E2E-стека science-to-regions.",
+    aliases: [
+      "хост", "команда на хосте", "команды на хосте", "host console", "hostrunner",
+      "docker", "докер", "e2e stack", "e2e-stack", "поднять e2e",
+      "изолированный стек", "e2e api",
+    ],
     source: null,
-    icon: "science",
+    icon: "terminal",
     bundled: true,
   },
   {

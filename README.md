@@ -32,7 +32,7 @@
 >   `e2e_stack_up` и другие host-инструменты. См. [host-runner/README.md](./host-runner/README.md).
 > - **Token Saver:** Headroom поднимается сам при включении и при старте приложения;
 >   RTK, Caveman и Ponytail — как в апстриме.
-> - **Скиллы:** в комплекте `e2e-stack` (изолированный E2E-стек), `$designmd`,
+> - **Скиллы:** в комплекте `host-console` (консоль хоста: Docker, E2E, тесты), `$designmd`,
 >   `$aae`; репозиторий скиллов — `yudinmaxim/acp-agenter@max`.
 > - **Деплой и эксплуатация:** VPN-кит в [deploy/](./deploy/README.md), compose-оверлеи,
 >   runbook восстановления [RECOVERY.md](./RECOVERY.md).
