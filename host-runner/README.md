@@ -104,7 +104,35 @@ Whitelist живёт **на хосте**, в `~/.9r-host-runner/tools.json` — 
 ```
 
 Шаблон по умолчанию содержит `e2e_playwright`, `e2e_playwright_ui`, `php_test`,
-`php_lint`, `phpstan`, `composer_test`, `e2e_real`, `e2e_stack_up`.
+`php_lint`, `phpstan`, `composer_test`, `e2e_real`, `e2e_stack_up` и набор
+инструментов Docker хоста (см. ниже).
+
+### Работа с Docker хоста
+
+Агент в контейнере не видит `docker.sock`, поэтому операции с докером
+прокидываются через hostrunner. В шаблоне есть пул инструментов:
+
+| Инструмент | Что делает |
+| --- | --- |
+| `docker_ps` | список контейнеров (имя, статус, порты), без аргументов |
+| `docker_inspect` | `docker inspect <name-or-id>` |
+| `docker_logs` | последние 200 строк лога контейнера |
+| `docker_compose_ps` | статус стека VPN (`docker compose -p vpn … ps`) |
+| `docker_compose_build` | `docker compose … build <service>` |
+| `docker_compose_up` | `docker compose … up -d <service>` |
+| `docker_compose_restart` | `docker compose … restart <service>` |
+| `docker_exec_read` | только read-only команды внутри `9router-acp-ui` / `koda-proxy` |
+
+Compose-инструменты используют фиксированный набор `-f`-файлов (базовый VPN
+compose + hostrunner + koda-proxy overlay); аргументом принимается только имя
+сервиса. `docker_exec_read` — обёртка `docker-exec-read.sh`: без шелла, только
+разрешённые контейнеры и команды `printenv/ls/cat/grep/head/tail/stat/find/…`.
+Произвольный `docker run`, монтирование хоста и запись в контейнеры через этот
+пул **недоступны** — это осознанный предел для агента.
+
+Демон читает whitelist из `~/.9r-host-runner/tools.json` при старте; после
+обновления шаблона нужно либо перезапустить демона, либо внести инструменты
+через админку (см. «Редактирование из веб-интерфейса»).
 
 ### Вспомогательный прокси для Koda (`koda-proxy.js`)
 

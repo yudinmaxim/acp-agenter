@@ -86,6 +86,86 @@
         "E2E_HOST_GATEWAY": "172.20.0.1",
         "PATH": "/home/maxim/.nvm/versions/node/v24.19.0/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/home/maxim/.local/bin"
       }
+    },
+
+    "docker_ps": {
+      "description": "List host containers (names, status, published ports)",
+      "argv": ["docker", "ps", "--format", "table {{.Names}}\\t{{.Status}}\\t{{.Ports}}"],
+      "allowArgs": false,
+      "timeoutMs": 30000
+    },
+    "docker_inspect": {
+      "description": "Inspect a host container by name or id",
+      "argv": ["docker", "inspect"],
+      "argPattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "timeoutMs": 30000
+    },
+    "docker_logs": {
+      "description": "Last 200 log lines of a host container",
+      "argv": ["docker", "logs", "--tail", "200"],
+      "argPattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "timeoutMs": 60000
+    },
+    "docker_compose_ps": {
+      "description": "Show the VPN 9router compose stack status",
+      "argv": [
+        "docker", "compose", "-p", "vpn",
+        "-f", "/home/maxim/vpn/docker-compose.yml",
+        "-f", "/home/maxim/vpn/docker-compose.vpn.yml",
+        "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml",
+        "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.koda-proxy.yml",
+        "ps"
+      ],
+      "allowArgs": false,
+      "timeoutMs": 60000
+    },
+    "docker_compose_build": {
+      "description": "Rebuild a service of the VPN 9router compose stack (service name as the only argument)",
+      "argv": [
+        "docker", "compose", "-p", "vpn",
+        "-f", "/home/maxim/vpn/docker-compose.yml",
+        "-f", "/home/maxim/vpn/docker-compose.vpn.yml",
+        "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml",
+        "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.koda-proxy.yml",
+        "build"
+      ],
+      "argPattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "timeoutMs": 1800000,
+      "maxTimeoutMs": 3600000
+    },
+    "docker_compose_up": {
+      "description": "Recreate a service of the VPN 9router compose stack (service name as the only argument)",
+      "argv": [
+        "docker", "compose", "-p", "vpn",
+        "-f", "/home/maxim/vpn/docker-compose.yml",
+        "-f", "/home/maxim/vpn/docker-compose.vpn.yml",
+        "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml",
+        "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.koda-proxy.yml",
+        "up", "-d"
+      ],
+      "argPattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "timeoutMs": 600000
+    },
+    "docker_compose_restart": {
+      "description": "Restart a service of the VPN 9router compose stack (service name as the only argument)",
+      "argv": [
+        "docker", "compose", "-p", "vpn",
+        "-f", "/home/maxim/vpn/docker-compose.yml",
+        "-f", "/home/maxim/vpn/docker-compose.vpn.yml",
+        "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml",
+        "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.koda-proxy.yml",
+        "restart"
+      ],
+      "argPattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "timeoutMs": 300000
+    },
+    "docker_exec_read": {
+      "description": "Read-only docker exec into the 9router or koda-proxy container (printenv, ls, cat, grep, head, tail, stat, find)",
+      "argv": [
+        "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-exec-read.sh"
+      ],
+      "argPattern": "^[A-Za-z0-9_./:=@ -]+$",
+      "timeoutMs": 60000
     }
   }
 }
