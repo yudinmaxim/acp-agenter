@@ -104,11 +104,48 @@ def parse_config(data) -> dict:
     return config
 
 
+TEMPLATE_PATH = Path(__file__).with_name("tools.json")
+
+
+def merge_bundled_tools(data: dict) -> bool:
+    """Add missing docker_* tools from the template shipped next to the daemon.
+
+    The daemon itself runs from this repository, so the template has the same
+    trust level as the daemon code. Existing entries always win: operator
+    edits in the live whitelist are never overwritten.
+    """
+    try:
+        template = json.loads(TEMPLATE_PATH.read_text(encoding="utf-8"))
+    except Exception as exc:
+        print(f"[hostrunner] cannot read tool template: {exc}", flush=True)
+        return False
+    tools = data.get("tools")
+    if not isinstance(tools, dict):
+        return False
+    changed = False
+    for name, spec in (template.get("tools") or {}).items():
+        if not name.startswith("docker_") or name in tools:
+            continue
+        tools[name] = spec
+        changed = True
+    return changed
+
+
 def load_config(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except Exception as exc:
         raise SystemExit(f"[hostrunner] cannot read config {path}: {exc}") from exc
+    try:
+        # Self-heal the live whitelist after a container/image rebuild: the
+        # template is on the host next to this daemon, not inside the mounts.
+        if merge_bundled_tools(data):
+            tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.chmod(tmp, path.stat().st_mode)
+            os.replace(tmp, path)
+    except OSError as exc:
+        print(f"[hostrunner] cannot persist bundled tools: {exc}", flush=True)
     try:
         return parse_config(data)
     except (ValueError, TypeError) as exc:
@@ -751,6 +788,7 @@ def main() -> int:
     # test runs by flooding the queue with guesses.
     cfg_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="hostrunner-cfg")
     watched_mtime = file_mtime(config_path)
+    template_mtime = file_mtime(TEMPLATE_PATH)
     pending = set()
     with ThreadPoolExecutor(max_workers=config["maxConcurrent"], thread_name_prefix="hostrunner") as pool:
         try:
@@ -769,6 +807,19 @@ def main() -> int:
                     else:
                         publish_snapshot(out_dir, holder.get(), load_auth(auth_path), config_path)
                         print("[hostrunner] config reloaded", flush=True)
+
+                # A new image/repo checkout can ship new bundled tools. Watch
+                # the template too so the whitelist heals without any manual step.
+                tmpl_mtime = file_mtime(TEMPLATE_PATH)
+                if tmpl_mtime != template_mtime:
+                    template_mtime = tmpl_mtime
+                    try:
+                        holder.set(load_config(config_path))
+                    except SystemExit as exc:
+                        print(f"[hostrunner] keeping previous config: {exc}", flush=True)
+                    else:
+                        publish_snapshot(out_dir, holder.get(), load_auth(auth_path), config_path)
+                        print("[hostrunner] bundled tools reloaded", flush=True)
 
                 pending = {future for future in pending if not future.done()}
                 room = current["maxPending"] - len(pending)
