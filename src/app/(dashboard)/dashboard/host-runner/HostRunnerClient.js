@@ -396,16 +396,22 @@ export default function HostRunnerClient() {
         </Card>
       )}
 
-      {pending.length > 0 && (
-        <Card className="p-4 border border-yellow-500/40">
-          <h2 className="text-sm font-semibold text-text-main">
-            Запросы на согласование
-          </h2>
+      <Card className="p-4 border border-yellow-500/40">
+        <h2 className="text-sm font-semibold text-text-main">
+          Запросы на согласование
+        </h2>
           <p className="mt-1 text-xs text-text-muted">
             Агент пытался выполнить команду, которой нет в whitelist. Проверьте
-            argv и нажмите «Одобрить» — после этого **тот же** вызов будет
-            разрешён; подстановки и wildcards не выдаются.
+            argv и нажмите «Одобрить» — после этого тот же вызов будет разрешён;
+            подстановки и wildcards не выдаются.
           </p>
+          {pending.length === 0 && (
+            <p className="mt-2 text-xs text-text-muted">
+              Пока запросов нет. Они появятся здесь, когда агент впервые
+              попытается выполнить команду вне whitelist — после этого можно
+              будет одобрить точный argv и повторить вызов.
+            </p>
+          )}
           <div className="mt-3 space-y-3">
             {pending.map((req) => {
               const approved = Boolean(
@@ -456,8 +462,7 @@ export default function HostRunnerClient() {
               );
             })}
           </div>
-        </Card>
-      )}
+      </Card>
 
       {!authConfigured && !loadError && (
         <Card className="p-4 border border-yellow-500/40">
