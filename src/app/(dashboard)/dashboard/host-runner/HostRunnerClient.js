@@ -639,25 +639,27 @@ export default function HostRunnerClient() {
                 </div>
 
                 <Input
+                  key={`${name}-desc-${tool.description || ""}`}
                   label="Описание"
-                  value={tool.description || ""}
-                  onChange={(e) =>
-                    patchTool(name, { description: e.target.value })
-                  }
+                  defaultValue={tool.description || ""}
+                  onBlur={(e) => {
+                    if (e.target.value === (tool.description || "")) return;
+                    setDirty(true);
+                    patchTool(name, { description: e.target.value });
+                  }}
                   placeholder="Что делает эта команда"
                 />
 
                 <Input
+                  key={`${name}-cmd-${cmdLines[name] ?? ""}`}
                   label="Команда"
                   required
-                  value={cmdLines[name] ?? ""}
-                  onChange={(e) => {
+                  defaultValue={cmdLines[name] ?? ""}
+                  onBlur={(e) => {
+                    if (e.target.value === (cmdLines[name] ?? "")) return;
                     setDirty(true);
                     setFormError("");
-                    setCmdLines((prev) => ({
-                      ...prev,
-                      [name]: e.target.value,
-                    }));
+                    setCmdLines((prev) => ({ ...prev, [name]: e.target.value }));
                   }}
                   error={argvError[name]}
                   hint="Точный argv, без shell. Кавычки группируют один аргумент: vendor/bin/phpstan analyse --level=max"
@@ -667,25 +669,28 @@ export default function HostRunnerClient() {
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Input
+                    key={`${name}-timeout-${tool.timeoutMs ?? ""}`}
                     label="Таймаут (мс)"
                     type="number"
                     min={1000}
-                    value={tool.timeoutMs ?? ""}
-                    onChange={(e) =>
-                      patchTool(name, {
-                        timeoutMs: e.target.value
-                          ? Number(e.target.value)
-                          : undefined,
-                      })
-                    }
+                    defaultValue={tool.timeoutMs ?? ""}
+                    onBlur={(e) => {
+                      const next = e.target.value ? Number(e.target.value) : undefined;
+                      if (next === tool.timeoutMs) return;
+                      setDirty(true);
+                      patchTool(name, { timeoutMs: next });
+                    }}
                     hint={`По умолчанию ${config.defaultTimeoutMs ?? 900000} мс`}
                   />
                   <Input
+                    key={`${name}-pattern-${tool.argPattern || ""}`}
                     label="Шаблон аргументов"
-                    value={tool.argPattern || ""}
-                    onChange={(e) =>
-                      patchTool(name, { argPattern: e.target.value })
-                    }
+                    defaultValue={tool.argPattern || ""}
+                    onBlur={(e) => {
+                      if (e.target.value === (tool.argPattern || "")) return;
+                      setDirty(true);
+                      patchTool(name, { argPattern: e.target.value });
+                    }}
                     hint="Регулярное выражение, которому должен соответствовать каждый дополнительный аргумент. Пусто = любой аргумент."
                     inputClassName="font-mono"
                     disabled={tool.allowArgs === false}
@@ -715,13 +720,12 @@ export default function HostRunnerClient() {
                     Дополнительное окружение
                   </label>
                   <textarea
-                    value={envText[name] ?? ""}
-                    onChange={(e) => {
+                    key={`${name}-env-${envText[name] ?? ""}`}
+                    defaultValue={envText[name] ?? ""}
+                    onBlur={(e) => {
+                      if (e.target.value === (envText[name] ?? "")) return;
                       setDirty(true);
-                      setEnvText((prev) => ({
-                        ...prev,
-                        [name]: e.target.value,
-                      }));
+                      setEnvText((prev) => ({ ...prev, [name]: e.target.value }));
                     }}
                     rows={Math.max(2, lines(envText[name] ?? "").length)}
                     spellCheck={false}
@@ -740,13 +744,12 @@ export default function HostRunnerClient() {
                     Рабочие директории для этой команды
                   </label>
                   <textarea
-                    value={cwdText[name] ?? ""}
-                    onChange={(e) => {
+                    key={`${name}-cwd-${cwdText[name] ?? ""}`}
+                    defaultValue={cwdText[name] ?? ""}
+                    onBlur={(e) => {
+                      if (e.target.value === (cwdText[name] ?? "")) return;
                       setDirty(true);
-                      setCwdText((prev) => ({
-                        ...prev,
-                        [name]: e.target.value,
-                      }));
+                      setCwdText((prev) => ({ ...prev, [name]: e.target.value }));
                     }}
                     rows={Math.max(2, lines(cwdText[name] ?? "").length)}
                     spellCheck={false}
