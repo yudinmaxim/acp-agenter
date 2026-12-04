@@ -107,6 +107,7 @@ export default function HostRunnerClient() {
   const [pending, setPending] = useState([]);
   const [approvalArgv, setApprovalArgv] = useState({});
   const [approving, setApproving] = useState("");
+  const [search, setSearch] = useState("");
 
   // Command lines are kept as free text while editing: re-parsing argv on every
   // keystroke would fight the user (an unbalanced quote would wipe the field).
@@ -378,7 +379,17 @@ export default function HostRunnerClient() {
   if (loading)
     return <div className="p-6 text-sm text-text-muted">Загрузка…</div>;
 
-  const toolNames = Object.keys(config?.tools || {});
+  const query = search.trim().toLowerCase();
+  const matches = (...parts) =>
+    !query || parts.some((part) => String(part ?? "").toLowerCase().includes(query));
+  const allToolNames = Object.keys(config?.tools || {});
+  const toolNames = allToolNames.filter((name) => {
+    const tool = config.tools[name];
+    return matches(name, cmdLines[name], (tool.allowedCwd || []).join(" "), tool.description);
+  });
+  const visiblePending = pending.filter((r) =>
+    matches(r.tool, r.cwd, r.reason, Array.isArray(r.args) ? r.args.join(" ") : ""),
+  );
 
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
@@ -425,15 +436,15 @@ export default function HostRunnerClient() {
             argv и нажмите «Одобрить» — после этого тот же вызов будет разрешён;
             подстановки и wildcards не выдаются.
           </p>
-          {pending.length === 0 && (
+          {visiblePending.length === 0 && (
             <p className="mt-2 text-xs text-text-muted">
-              Пока запросов нет. Они появятся здесь, когда агент впервые
-              попытается выполнить команду вне whitelist — после этого можно
-              будет одобрить точный argv и повторить вызов.
+              {query
+                ? "По этому поиску запросов нет."
+                : "Пока запросов нет. Они появятся здесь, когда агент впервые попытается выполнить команду вне whitelist — после этого можно будет одобрить точный argv и повторить вызов."}
             </p>
           )}
           <div className="mt-3 space-y-3">
-            {pending.map((req) => {
+            {visiblePending.map((req) => {
               const approved = Boolean(
                 config?.approvedRequests?.[req.fingerprint],
               );
@@ -537,11 +548,17 @@ export default function HostRunnerClient() {
             <h2 className="text-base font-medium text-text-main">Команды</h2>
             <p className="text-sm text-text-muted">
               {toolNames.length
-                ? `${toolNames.length} ${toolNames.length === 1 ? "команда" : toolNames.length < 5 ? "команды" : "команд"} доступно агентам.`
+                ? `${query ? `${toolNames.length} из ${allToolNames.length} ` : `${toolNames.length} `}${toolNames.length === 1 ? "команда" : toolNames.length < 5 ? "команды" : "команд"} доступно агентам.`
                 : "Список пуст — демон не стартует, пока не появится хотя бы одна команда."}
             </p>
           </div>
           <div className="flex items-end gap-2">
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="поиск: имя, argv, cwd"
+              inputClassName="font-mono w-56"
+            />
             <Input
               value={newToolName}
               onChange={(e) => setNewToolName(e.target.value)}
