@@ -174,14 +174,28 @@ export default function HostRunnerClient() {
           const pr = await fetch("/api/host-runner/pending", { cache: "no-store" });
           if (pr.ok && !cancelled) {
             const pd = await pr.json();
+            const approvedMap = data.config.approvedRequests || {};
             const list = Array.isArray(pd.requests) ? pd.requests : [];
-            setPending(list);
+            // One card per tool name: prefer the approved one, then newest.
+            // After a name is approved the repeated probes go to the trash.
+            const byTool = new Map();
+            for (const r of list) {
+              const rank = approvedMap[r.fingerprint] ? 1 : 0;
+              const prev = byTool.get(r.tool);
+              const prevRank = prev ? (approvedMap[prev.fingerprint] ? 1 : 0) : -1;
+              if (rank > prevRank || (rank === prevRank && String(r.createdAt || "") > String(prev?.createdAt || ""))) {
+                byTool.set(r.tool, r);
+              }
+            }
+            const visible = [...byTool.values()];
+            setPending(visible);
             setApprovalArgv(
               Object.fromEntries(
-                list.map((r) => {
+                visible.map((r) => {
+                  // Once approved, show the exact saved argv — it survives F5.
+                  const saved = approvedMap[r.fingerprint]?.argv;
+                  if (Array.isArray(saved)) return [r.fingerprint, formatArgv(saved)];
                   // A starting guess only: the operator must still check it.
-                  // Agent args are appended so the approved command runs the
-                  // exact file/path the agent asked for.
                   const base = String(r.tool || "")
                     .split("_")
                     .map((part) => part.trim())
