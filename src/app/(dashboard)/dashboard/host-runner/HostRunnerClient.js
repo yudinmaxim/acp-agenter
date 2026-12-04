@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Badge, Button, Card, Input, Modal, Toggle } from "@/shared/components";
 import { useNotificationStore } from "@/store/notificationStore";
 import { parseCommandLine, formatArgv } from "@/lib/hostRunner/argv";
@@ -376,20 +376,34 @@ export default function HostRunnerClient() {
     }
   };
 
+  const query = search.trim().toLowerCase();
+  // Keep typing responsive: filtering a long list is deferred, and memoised so
+  // unrelated state changes (modal, toggles) don't recompute it.
+  const deferredQuery = useDeferredValue(query);
+  const matches = useCallback(
+    (...parts) =>
+      !deferredQuery ||
+      parts.some((part) => String(part ?? "").toLowerCase().includes(deferredQuery)),
+    [deferredQuery],
+  );
+  const allToolNames = Object.keys(config?.tools || {});
+  const toolNames = useMemo(() => {
+    const names = Object.keys(config?.tools || {});
+    return names.filter((name) => {
+      const tool = config.tools[name];
+      return matches(name, cmdLines[name], (tool.allowedCwd || []).join(" "), tool.description);
+    });
+  }, [config, cmdLines, matches]);
+  const visiblePending = useMemo(
+    () =>
+      pending.filter((r) =>
+        matches(r.tool, r.cwd, r.reason, Array.isArray(r.args) ? r.args.join(" ") : ""),
+      ),
+    [pending, matches],
+  );
+
   if (loading)
     return <div className="p-6 text-sm text-text-muted">Загрузка…</div>;
-
-  const query = search.trim().toLowerCase();
-  const matches = (...parts) =>
-    !query || parts.some((part) => String(part ?? "").toLowerCase().includes(query));
-  const allToolNames = Object.keys(config?.tools || {});
-  const toolNames = allToolNames.filter((name) => {
-    const tool = config.tools[name];
-    return matches(name, cmdLines[name], (tool.allowedCwd || []).join(" "), tool.description);
-  });
-  const visiblePending = pending.filter((r) =>
-    matches(r.tool, r.cwd, r.reason, Array.isArray(r.args) ? r.args.join(" ") : ""),
-  );
 
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
