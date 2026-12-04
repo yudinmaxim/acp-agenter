@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Badge, Button, Card, Input, Toggle } from "@/shared/components";
+import { Badge, Button, Card, Input, Modal, Toggle } from "@/shared/components";
 import { useNotificationStore } from "@/store/notificationStore";
 import { parseCommandLine, formatArgv } from "@/lib/hostRunner/argv";
 
@@ -99,9 +99,10 @@ export default function HostRunnerClient() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [dirty, setDirty] = useState(false);
-  // Never persisted and cleared after every save: it only exists long enough to
-  // sign one message.
-  const [password, setPassword] = useState("");
+  // The dashboard password is asked in a modal exactly when an action needs a
+  // signature — never stored, never shown on the page between actions.
+  const [passwordPrompt, setPasswordPrompt] = useState(null);
+  const [modalPassword, setModalPassword] = useState("");
   // Rejected agent calls waiting for an explicit operator decision.
   const [pending, setPending] = useState([]);
   const [approvalArgv, setApprovalArgv] = useState({});
@@ -268,12 +269,13 @@ export default function HostRunnerClient() {
     return errs;
   }, [cmdLines, config]);
 
-  const save = async () => {
+  const withPassword = useCallback((kind, action) => {
+    setFormError("");
+    setPasswordPrompt({ kind, action });
+  }, []);
+
+  const save = async (password) => {
     if (!config) return;
-    if (!password) {
-      setFormError("Введите пароль дашборда, чтобы сохранить.");
-      return;
-    }
     setSaving(true);
     setFormError("");
     try {
@@ -308,7 +310,6 @@ export default function HostRunnerClient() {
       setConfigPath(data.configPath || configPath);
       setWritable(Boolean(data.writable));
       setAuthConfigured(Boolean(data.authConfigured));
-      setPassword("");
       setDirty(false);
       notify.success("Whitelist сохранён — хостовый демон применил изменения");
     } catch (error) {
@@ -320,12 +321,8 @@ export default function HostRunnerClient() {
 
   // Approve one exact request (tool + args + cwd). The daemon keys approvals by
   // a fingerprint of those fields, so no wildcard is ever granted.
-  const approve = async (req) => {
+  const approve = async (req, password) => {
     if (!config) return;
-    if (!password) {
-      setFormError("Введите пароль дашборда, чтобы подтвердить запрос.");
-      return;
-    }
     const argv = parseCommandLine(approvalArgv[req.fingerprint] ?? "");
     if (!argv.length) {
       setFormError("Укажите команду, которую разрешить агенту.");
@@ -355,7 +352,6 @@ export default function HostRunnerClient() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Не удалось одобрить запрос");
       setConfig(data.config);
-      setPassword("");
       notify.success("Запрос одобрен — агент может повторить вызов");
       setRefreshKey((k) => k + 1);
     } catch (error) {
@@ -468,7 +464,7 @@ export default function HostRunnerClient() {
                       size="sm"
                       className="mt-2"
                       disabled={approving === req.fingerprint || !writable}
-                      onClick={() => approve(req)}
+                      onClick={() => withPassword("approve", (pwd) => approve(req, pwd))}
                     >
                       Одобрить и зафиксировать
                     </Button>
@@ -792,36 +788,15 @@ export default function HostRunnerClient() {
         <div>
           <h2 className="text-base font-medium text-text-main">Сохранение</h2>
           <p className="text-sm text-text-muted">
-            Saving signs the whole list with your dashboard password and hands
-            it to the host daemon — the only thing that can write the file. The
-            password is checked here for a quick answer and checked again on the
-            host; it is never stored, and it is cleared from this page after
-            every save.
+            Сохранение подписывается паролем дашборда: модалка запросит его в
+            момент сохранения. Пароль не хранится на странице и проверяется и
+            здесь, и на хосте.
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
-          <Input
-            label="Пароль дашборда"
-            required
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => {
-              setPassword(e.target.value);
-              setFormError("");
-            }}
-            placeholder="обязателен для сохранения"
-            inputClassName="font-mono w-72"
-            disabled={!writable || saving}
-            hint={
-              writable
-                ? "Тот же пароль, которым вы входите в этот дашборд."
-                : "Недоступно, пока демон не запущен и не настроен."
-            }
-          />
           <Button
-            onClick={save}
-            disabled={saving || !writable || !password || !dirty}
+            onClick={() => withPassword("save", save)}
+            disabled={saving || !writable || !dirty}
             loading={saving}
           >
             {saving ? "Сохранение…" : "Сохранить whitelist"}
@@ -844,6 +819,64 @@ export default function HostRunnerClient() {
           </Button>
         </div>
       </Card>
+
+      <Modal
+        isOpen={Boolean(passwordPrompt)}
+        onClose={() => {
+          setPasswordPrompt(null);
+          setModalPassword("");
+        }}
+        title="Пароль дашборда"
+        size="sm"
+      >
+        <div className="space-y-3">
+          <p className="text-xs text-text-muted">
+            {passwordPrompt?.kind === "approve"
+              ? "Пароль нужен, чтобы подписать одобрение и записать его в whitelist на хосте."
+              : "Пароль нужен, чтобы подписать правку whitelist. Он проверяется здесь и на хосте."}
+          </p>
+          <input
+            autoFocus
+            type="password"
+            autoComplete="current-password"
+            value={modalPassword}
+            onChange={(e) => setModalPassword(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || !modalPassword) return;
+              const action = passwordPrompt?.action;
+              const pwd = modalPassword;
+              setPasswordPrompt(null);
+              setModalPassword("");
+              if (action) action(pwd);
+            }}
+            placeholder="Пароль дашборда"
+            className="w-full rounded border border-border bg-transparent px-2 py-2 text-sm"
+          />
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setPasswordPrompt(null);
+                setModalPassword("");
+              }}
+            >
+              Отмена
+            </Button>
+            <Button
+              disabled={!modalPassword || saving || Boolean(approving)}
+              onClick={() => {
+                const action = passwordPrompt?.action;
+                const pwd = modalPassword;
+                setPasswordPrompt(null);
+                setModalPassword("");
+                if (action) action(pwd);
+              }}
+            >
+              Подтвердить
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
