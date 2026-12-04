@@ -186,6 +186,33 @@ export const TABLES = {
       "CREATE INDEX IF NOT EXISTS idx_ad_updated ON acpDialogues(updatedAt DESC)",
     ],
   },
+  projectMemory: {
+    columns: {
+      // INTEGER PK: the FTS5 index joins on rowid, so memory ids must be
+      // numeric. Dedupe of harvested turns uses the unique sourceRef.
+      id: "INTEGER PRIMARY KEY AUTOINCREMENT",
+      projectRoot: "TEXT NOT NULL",
+      zedSessionId: "TEXT",
+      scope: "TEXT NOT NULL DEFAULT 'project'",
+      kind: "TEXT NOT NULL DEFAULT 'note'",
+      title: "TEXT",
+      content: "TEXT NOT NULL",
+      source: "TEXT",
+      sourceRef: "TEXT",
+      status: "TEXT NOT NULL DEFAULT 'active'",
+      revision: "INTEGER DEFAULT 0",
+      validFrom: "TEXT",
+      validTo: "TEXT",
+      createdAt: "TEXT NOT NULL",
+      updatedAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_pm_root_scope ON projectMemory(projectRoot, scope, kind)",
+      "CREATE INDEX IF NOT EXISTS idx_pm_session ON projectMemory(zedSessionId, revision)",
+      "CREATE INDEX IF NOT EXISTS idx_pm_validto ON projectMemory(validTo)",
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_pm_sourceref ON projectMemory(sourceRef) WHERE sourceRef IS NOT NULL",
+    ],
+  },
   requestDetails: {
     columns: {
       id: "TEXT PRIMARY KEY",

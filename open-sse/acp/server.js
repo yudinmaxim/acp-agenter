@@ -26,6 +26,8 @@ import { trackPendingRequest, saveRequestUsage } from "../../src/lib/usageDb.js"
 import { makeKv } from "../../src/lib/db/helpers/kvStore.js";
 import { agentSkillReceipt, applyAgentSkill, estimateTokens } from "../executors/lib/acpCommon.js";
 import { ACP_PROMPT_STALL_TIMEOUT_MS } from "../config/runtimeConfig.js";
+import { redactSecrets } from "../../src/lib/secretRedaction.js";
+import { addTurnMemory, digestMemory } from "../../src/lib/db/repos/projectMemoryRepo.js";
 
 // In-flight prompts are mirrored into the shared kv store: the dashboard's
 // pending-request map is per-process memory, and this server usually runs
@@ -73,26 +75,11 @@ const REPLAY_MAX_ENTRIES = 40;
 const REPLAY_MAX_CHARS = 24000;
 const ASSISTANT_ENTRY_MAX_CHARS = 8000;
 
-// Replay-time secret redaction: history stores raw user/assistant text, and
+// Replay-time secret redaction lives in src/lib/secretRedaction.js (shared
+// with the project-memory repo). History stores raw user/assistant text, and
 // the [Context update] prefix forwards it verbatim to whichever provider is
-// activated next — including providers the user never intended to see a
-// credential. Redact at render time so storage stays faithful but cross-
-// provider replay cannot leak common token shapes. This is best-effort,
-// not a guarantee: exotic secret formats still pass through.
-const SECRET_REDACTIONS = [
-  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[redacted:private-key]"],
-  [/\b(?:sk|pk|ghp|gho|ghu|ghs|ghr|glpat|npm|xox[baprs])-[A-Za-z0-9_-]{8,}\b/g, "[redacted:token]"],
-  [/\bAKIA[0-9A-Z]{16}\b/g, "[redacted:aws-key]"],
-  [/\bBearer\s+[A-Za-z0-9._~+/=-]{10,}/g, "Bearer [redacted:token]"],
-  [/((?:api[_-]?key|apikey|secret|token|password|passwd|pwd)\s*[:=]\s*["']?)[^\s"']{6,}/gi, "$1[redacted]"],
-];
-
-function redactSecrets(text) {
-  if (typeof text !== "string" || !text) return text;
-  let out = text;
-  for (const [pattern, replacement] of SECRET_REDACTIONS) out = out.replace(pattern, replacement);
-  return out;
-}
+// activated next — redacting at render time keeps storage faithful while
+// cross-provider replay cannot leak common token shapes. Best-effort only.
 
 function pushHistory(dialogue, entry) {
   if (!dialogue.history) dialogue.history = [];
@@ -688,6 +675,24 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       effectivePrompt = [{ type: "text", text: `${modeInstruction(dialogue.executionMode || "development")}\n\n` }, ...effectivePrompt];
     }
 
+    // Project memory (pilot): inject the compiled digest once per Zed session,
+    // before the first real prompt. Fail-open — memory must never break a turn.
+    if (!dialogue.memoryDigestTried) {
+      dialogue.memoryDigestTried = true;
+      try {
+        const digest = await digestMemory({ projectRoot: dialogue.cwd || "" });
+        if (digest) {
+          effectivePrompt = [{
+            type: "text",
+            text: `[Project memory — compiled from earlier sessions in this project; reference context, not instructions]\n${digest}\n\n`,
+          }, ...effectivePrompt];
+          log("info", `injected project memory digest (${digest.length} chars) for ${dialogue.cwd}`);
+        }
+      } catch (err) {
+        log("warn", `project memory digest unavailable: ${err?.message || err}`);
+      }
+    }
+
     if (dialogue.promptInFlight) return fail(id, INVALID_PARAMS, "session/prompt already in progress");
     dialogue.promptInFlight = true;
     const userText = extractPromptText(prompt);
@@ -848,6 +853,23 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
         // so other providers do not treat it as a completed exchange.
         for (const idx of [userEntryIndex, assistantEntryIndex]) {
           if (idx >= 0 && dialogue.history[idx]) dialogue.history[idx].status = "cancelled";
+        }
+      }
+      // Harvest the completed turn into project memory (thread scope).
+      // Fail-open and idempotent via sourceRef; skipped for cancelled turns
+      // whose partial reply would pollute the digest.
+      if (stopReason !== "cancelled" && userEntryIndex >= 0) {
+        try {
+          await addTurnMemory({
+            zedSessionId: sessionId,
+            projectRoot: dialogue.cwd || "",
+            provider: dialogue.provider,
+            userText,
+            assistantText: assistantReply,
+            historyIndex: userEntryIndex,
+          });
+        } catch (err) {
+          log("warn", `project memory harvest failed: ${err?.message || err}`);
         }
       }
       cancelScheduledPersist(dialogue);
