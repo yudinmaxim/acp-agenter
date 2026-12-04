@@ -177,7 +177,17 @@ export default function HostRunnerClient() {
             setPending(list);
             setApprovalArgv(
               Object.fromEntries(
-                list.map((r) => [r.fingerprint, formatArgv(Array.isArray(r.args) ? r.args : [])]),
+                list.map((r) => {
+                  // A starting guess only: the operator must still check it.
+                  // Agent args are appended so the approved command runs the
+                  // exact file/path the agent asked for.
+                  const base = String(r.tool || "")
+                    .split("_")
+                    .map((part) => part.trim())
+                    .filter(Boolean);
+                  const args = Array.isArray(r.args) ? r.args : [];
+                  return [r.fingerprint, formatArgv([...base, ...args])];
+                }),
               ),
             );
           }
@@ -436,6 +446,11 @@ export default function HostRunnerClient() {
                     </div>
                     {approved && <Badge variant="success" size="sm">Одобрено</Badge>}
                   </div>
+                  <p className="mt-2 text-[10px] text-text-muted">
+                    Подсказка составлена из имени инструмента и аргументов
+                    агента — проверьте её. При одобрении команда фиксируется
+                    целиком: args повторного вызова не добавляются.
+                  </p>
                   <input
                     value={approvalArgv[req.fingerprint] ?? ""}
                     onChange={(e) =>
