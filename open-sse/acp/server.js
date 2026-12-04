@@ -73,6 +73,27 @@ const REPLAY_MAX_ENTRIES = 40;
 const REPLAY_MAX_CHARS = 24000;
 const ASSISTANT_ENTRY_MAX_CHARS = 8000;
 
+// Replay-time secret redaction: history stores raw user/assistant text, and
+// the [Context update] prefix forwards it verbatim to whichever provider is
+// activated next — including providers the user never intended to see a
+// credential. Redact at render time so storage stays faithful but cross-
+// provider replay cannot leak common token shapes. This is best-effort,
+// not a guarantee: exotic secret formats still pass through.
+const SECRET_REDACTIONS = [
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[redacted:private-key]"],
+  [/\b(?:sk|pk|ghp|gho|ghu|ghs|ghr|glpat|npm|xox[baprs])-[A-Za-z0-9_-]{8,}\b/g, "[redacted:token]"],
+  [/\bAKIA[0-9A-Z]{16}\b/g, "[redacted:aws-key]"],
+  [/\bBearer\s+[A-Za-z0-9._~+/=-]{10,}/g, "Bearer [redacted:token]"],
+  [/((?:api[_-]?key|apikey|secret|token|password|passwd|pwd)\s*[:=]\s*["']?)[^\s"']{6,}/gi, "$1[redacted]"],
+];
+
+function redactSecrets(text) {
+  if (typeof text !== "string" || !text) return text;
+  let out = text;
+  for (const [pattern, replacement] of SECRET_REDACTIONS) out = out.replace(pattern, replacement);
+  return out;
+}
+
 function pushHistory(dialogue, entry) {
   if (!dialogue.history) dialogue.history = [];
   dialogue.history.push(entry);
@@ -81,6 +102,7 @@ function pushHistory(dialogue, entry) {
     // trimmed head does not silently re-deliver or skip entries.
     const removed = dialogue.history.length - HISTORY_MAX_ENTRIES;
     dialogue.history.splice(0, removed);
+    dialogue.historyDropped = (dialogue.historyDropped || 0) + removed;
     for (const childEntry of dialogue.children?.values() || []) {
       if (childEntry.awareness != null) childEntry.awareness = Math.max(0, childEntry.awareness - removed);
     }
@@ -96,19 +118,36 @@ function extractPromptText(prompt) {
     .trim();
 }
 
-function buildHistoryText(entries, intro, outro) {
+// Render one history entry for replay: secrets redacted, turn status
+// surfaced so a cancelled/failed exchange is not passed off as completed.
+function renderHistoryLine(entry) {
+  const who = entry.role === "user" ? "User" : "Assistant";
+  const suffix = entry.status === "error" ? " [turn failed]" : entry.status === "cancelled" ? " [cancelled]" : "";
+  return `${who}: ${redactSecrets(entry.text)}${suffix}`;
+}
+
+function buildHistoryText(entries, intro, outro, { historyDropped = 0 } = {}) {
   const tail = (entries || []).slice(-REPLAY_MAX_ENTRIES);
+  const droppedBeforeWindow = Math.max(0, (entries?.length || 0) - tail.length);
   const lines = [];
   let used = 0;
+  let droppedByBudget = 0;
   for (let i = tail.length - 1; i >= 0; i--) {
     const entry = tail[i];
-    const line = `${entry.role === "user" ? "User" : "Assistant"}: ${entry.text}`;
-    if (used + line.length > REPLAY_MAX_CHARS) break;
+    const line = renderHistoryLine(entry);
+    if (used + line.length > REPLAY_MAX_CHARS) {
+      droppedByBudget = i + 1;
+      break;
+    }
     lines.unshift(line);
     used += line.length;
   }
   if (!lines.length) return "";
-  return [intro, ...lines, outro].join("\n");
+  const notes = [];
+  const omitted = droppedBeforeWindow + droppedByBudget;
+  if (omitted > 0) notes.push(`[${omitted} earlier ${omitted === 1 ? "entry" : "entries"} omitted — context truncated]`);
+  if (historyDropped > 0) notes.push("[earliest dialogue history was trimmed and is no longer available]");
+  return [intro, ...notes, ...lines, outro].join("\n");
 }
 
 // Map the ACP session/prompt `usage` object onto the token keys
@@ -135,11 +174,12 @@ function acpUsageToTokens(usage) {
 // Context the child has not seen is merged into the next real prompt as a
 // prefix — one model turn instead of a separate injection turn. The intro
 // must make clear the transcript is background, not the request itself.
-function buildContextPrefix(entries) {
+function buildContextPrefix(entries, { historyDropped = 0 } = {}) {
   return buildHistoryText(
     entries,
     "[Context update] This dialogue continues an earlier conversation you were not part of. The transcript below is history for context only — do not answer it. The user's actual request follows after [End of update].",
     "[End of update]",
+    { historyDropped },
   );
 }
 
@@ -216,7 +256,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
 
   async function persist(sessionId, dialogue) {
     dialogue.childSessions = collectChildSessions(dialogue);
-    await upsertAcpDialogue({
+    const payload = {
       id: sessionId,
       cwd: dialogue.cwd,
       provider: dialogue.provider,
@@ -224,10 +264,20 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       transcript: dialogue.transcript.getAll(),
       childSessions: dialogue.childSessions,
       history: dialogue.history || [],
+      historyDropped: dialogue.historyDropped || 0,
       skillId: dialogue.skillId || "none",
       appliedSkills: dialogue.appliedSkills || [],
       executionMode: dialogue.executionMode || "development",
-    });
+    };
+    try {
+      await upsertAcpDialogue(payload);
+    } catch (err) {
+      // A lost write silently erases the turn for every future provider
+      // (research §2e): retry once before giving up to the caller's .catch.
+      log("warn", `dialogue persist failed, retrying once: ${err?.message || err}`);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await upsertAcpDialogue(payload);
+    }
   }
 
   // persist() serializes the whole transcript to SQLite — doing that on
@@ -613,7 +663,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     };
     let effectivePrompt = prompt;
     if (missed.length) {
-      const prefix = buildContextPrefix(missed);
+      const prefix = buildContextPrefix(missed, { historyDropped: dialogue.historyDropped || 0 });
       if (prefix) {
         effectivePrompt = [{ type: "text", text: `${prefix}\n\n` }, ...prompt];
         log("info", `merged ${missed.length} history entries into prompt for ${dialogue.provider}`);
@@ -641,7 +691,11 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     if (dialogue.promptInFlight) return fail(id, INVALID_PARAMS, "session/prompt already in progress");
     dialogue.promptInFlight = true;
     const userText = extractPromptText(prompt);
-    if (userText) pushHistory(dialogue, { role: "user", text: userText.slice(0, ASSISTANT_ENTRY_MAX_CHARS) });
+    let userEntryIndex = -1;
+    if (userText) {
+      pushHistory(dialogue, { role: "user", text: userText.slice(0, ASSISTANT_ENTRY_MAX_CHARS) });
+      userEntryIndex = dialogue.history.length - 1;
+    }
     let assistantText = "";
     const accountingModel = dialogue.currentModel || dialogue.provider || "default";
     trackPendingRequest(accountingModel, dialogue.provider, dialogue.connectionId, true);
@@ -757,6 +811,9 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       clearTimeout(stallTimer);
       unsubscribePrompt?.();
       rollbackReplay();
+      if (userEntryIndex >= 0 && dialogue.history[userEntryIndex]) {
+        dialogue.history[userEntryIndex].status = "error";
+      }
       persist(sessionId, dialogue).catch((err) => log("error", `dialogue persistence failed: ${err?.message || err}`));
       dialogue.promptInFlight = false;
       acpActivity.remove(activityKey).catch(() => {});
@@ -770,14 +827,29 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
         // with the watermark rolled back, so the next prompt replays it even
         // when the child is resumed from its own saved session state.
         rollbackReplay();
+        // Mark the failed turn so replay does not present it as completed.
+        if (userEntryIndex >= 0 && dialogue.history[userEntryIndex]) {
+          dialogue.history[userEntryIndex].status = "error";
+        }
         persist(sessionId, dialogue).catch((err) => log("error", `dialogue persistence failed: ${err?.message || err}`));
         return fail(id, INTERNAL_ERROR, `ACP child prompt failed (${promptError.code ?? "unknown"}): ${String(promptError.message || "unknown error").slice(0, 240)}`);
       }
       const assistantReply = assistantText.trim();
-      if (assistantReply) pushHistory(dialogue, { role: "assistant", text: assistantReply.slice(0, ASSISTANT_ENTRY_MAX_CHARS) });
+      let assistantEntryIndex = -1;
+      if (assistantReply) {
+        pushHistory(dialogue, { role: "assistant", text: assistantReply.slice(0, ASSISTANT_ENTRY_MAX_CHARS) });
+        assistantEntryIndex = dialogue.history.length - 1;
+      }
       // The child saw the merged prefix plus this whole exchange natively —
       // mark its awareness so the next activation only sends what is new.
       if (activeEntry && stopReason !== "cancelled") activeEntry.awareness = dialogue.history.length;
+      if (stopReason === "cancelled") {
+        // A cancelled turn may carry a partial reply — record it as cancelled
+        // so other providers do not treat it as a completed exchange.
+        for (const idx of [userEntryIndex, assistantEntryIndex]) {
+          if (idx >= 0 && dialogue.history[idx]) dialogue.history[idx].status = "cancelled";
+        }
+      }
       cancelScheduledPersist(dialogue);
       persist(sessionId, dialogue).catch((err) => log("error", `dialogue persistence failed: ${err?.message || err}`));
       reply(id, { stopReason });

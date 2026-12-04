@@ -25,6 +25,10 @@ function fakeChild(provider, sessionId) {
     sessionId,
     catalog: [],
     currentModel: "model-x",
+    // Native execution-mode support keeps the server from prepending the
+    // "[AcpAgenter execution mode]" instruction block, so prompt payloads
+    // stay clean for the merge assertions below.
+    sessionMode: { values: { development: "dev", planning: "plan" } },
     prompts,
     sendRpc(method, params) {
       const id = nextId++;

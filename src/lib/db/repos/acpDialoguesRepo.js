@@ -40,6 +40,7 @@ export async function upsertAcpDialogue(dialogue) {
       transcript: dialogue.transcript || [],
       childSessions: dialogue.childSessions || {},
       history: dialogue.history || [],
+      historyDropped: dialogue.historyDropped || 0,
       skillId: dialogue.skillId || "none",
       appliedSkills: dialogue.appliedSkills || [],
       executionMode: dialogue.executionMode || "development",
