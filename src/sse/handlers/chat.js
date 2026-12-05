@@ -31,6 +31,7 @@ import { isProviderDisabled } from "@/lib/disabledProviders.js";
 import { resolveProviderId } from "@/shared/constants/providers.js";
 import { buildMcpProxyTargets } from "@/lib/mcp/proxyTargets.js";
 import { buildMcpToolBridge } from "@/lib/mcp/toolBridge.js";
+import { memoryMcpTarget } from "@/lib/mcp/memoryTarget.js";
 
 /**
  * Handle chat completion request
@@ -352,7 +353,13 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       // pointing at our own proxy. Empty array unless the operator registered
       // some, and ignored by non-ACP executors. The engine never reads the
       // database itself, which is why this arrives as an argument.
-      mcpProxyTargets: await buildMcpProxyTargets(),
+      mcpProxyTargets: [
+        ...(await buildMcpProxyTargets()),
+        // Built-in project memory — always present unless NINEROUTER_MEMORY_MCP
+        // disables it; no projectRoot here, tools fall back to the 'project'
+        // argument the agent supplies.
+        ...[memoryMcpTarget()].filter(Boolean),
+      ],
       // The other half of the registry: for an OpenAI-compatible provider the
       // router itself speaks MCP on the model's behalf, because the
       // credentials are ours and the client has no way to reach the server.

@@ -11,8 +11,19 @@
 //   switch back → prov-a prompt 3 → prefix carries ONLY prov-b's exchange
 //     (prov-a saw its own turns natively; awareness survived the park)
 
-import { describe, it, expect } from "vitest";
-import { createAcpServer } from "../../open-sse/acp/server.js";
+import { describe, it, expect, beforeAll } from "vitest";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+// Temp DATA_DIR: turn harvest + memory digest would otherwise read/write the
+// operator's real ~/.9router database and leak memories between test runs.
+process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "9r-acp-merge-"));
+
+let createAcpServer;
+beforeAll(async () => {
+  ({ createAcpServer } = await import("../../open-sse/acp/server.js"));
+});
 
 const CWD = "/tmp/acp-merge-test";
 

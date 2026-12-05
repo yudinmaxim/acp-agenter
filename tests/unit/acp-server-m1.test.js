@@ -112,7 +112,9 @@ describe("ACP server M1 — session/new", () => {
 
     expect(seen).toHaveLength(1);
     expect(seen[0].cwd).toBe(CWD);
-    expect(seen[0].mcpServers).toHaveLength(1);
+    // Client-supplied servers pass through; the built-in project-memory MCP
+    // server is appended after them (deduped by name).
+    expect(seen[0].mcpServers.map((s) => s.name)).toEqual(["x", "9router-memory"]);
 
     const res = out[1].result;
     expect(out[1].id).toBe(2);

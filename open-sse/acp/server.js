@@ -28,6 +28,7 @@ import { agentSkillReceipt, applyAgentSkill, estimateTokens } from "../executors
 import { ACP_PROMPT_STALL_TIMEOUT_MS } from "../config/runtimeConfig.js";
 import { redactSecrets } from "../../src/lib/secretRedaction.js";
 import { addTurnMemory, digestMemory } from "../../src/lib/db/repos/projectMemoryRepo.js";
+import { memoryMcpTarget } from "../../src/lib/mcp/memoryTarget.js";
 
 // In-flight prompts are mirrored into the shared kv store: the dashboard's
 // pending-request map is per-process memory, and this server usually runs
@@ -56,6 +57,23 @@ const AGENT_CAPABILITIES = {
 };
 
 const PROTOCOL_VERSION = 1;
+
+// Append the built-in project-memory MCP server to an ACP mcpServers list.
+// The entry is ours (http → /api/mcp-proxy/memory with the shared proxy key);
+// caller- or client-supplied servers are preserved, and a name collision keeps
+// the existing entry rather than silently shadowing it. Fail-open: memory MCP
+// must never break session setup.
+function withMemoryMcp(mcpServers, cwd) {
+  const list = Array.isArray(mcpServers) ? [...mcpServers] : [];
+  let target = null;
+  try {
+    target = memoryMcpTarget({ projectRoot: cwd || null });
+  } catch {
+    target = null;
+  }
+  if (target && !list.some((s) => s && s.name === target.name)) list.push(target);
+  return list;
+}
 
 const METHOD_NOT_FOUND = -32601;
 const INVALID_PARAMS = -32602;
@@ -495,7 +513,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     // session/new inside the factory.
     const resumeSessionId = dialogue.childSessions?.[dialogue.provider]?.childSessionId || null;
     const executionMode = dialogue.executionMode || "development";
-    const child = await openChild({ cwd: dialogue.cwd, mcpServers: [], model, resumeSessionId, executionMode });
+    const child = await openChild({ cwd: dialogue.cwd, mcpServers: withMemoryMcp([], dialogue.cwd), model, resumeSessionId, executionMode });
     if (!child?.sessionId) throw new Error(`target ACP provider ${dialogue.provider} failed to create session`);
     dialogue.child = child;
     dialogue.executionModeNative = Boolean(child.sessionMode?.values?.[executionMode]);
@@ -558,7 +576,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
   async function onSessionNew(id, params) {
     const cwd = typeof params?.cwd === "string" ? params.cwd : "";
     if (!cwd) return fail(id, INVALID_PARAMS, "session/new requires a cwd");
-    const mcpServers = Array.isArray(params?.mcpServers) ? params.mcpServers : [];
+    const mcpServers = withMemoryMcp(Array.isArray(params?.mcpServers) ? params.mcpServers : [], cwd);
     const requestedModel = typeof params?.model === "string" ? params.model : undefined;
     const executionMode = EXECUTION_MODES.has(params?.executionMode) ? params.executionMode : "development";
     let child;
@@ -1063,7 +1081,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
           } else {
             const resumeSessionId = dialogue.childSessions?.[provider]?.childSessionId || null;
             const executionMode = dialogue.executionMode || "development";
-            const nextChild = await openChild({ cwd: dialogue.cwd, mcpServers: [], model: value, resumeSessionId, executionMode });
+            const nextChild = await openChild({ cwd: dialogue.cwd, mcpServers: withMemoryMcp([], dialogue.cwd), model: value, resumeSessionId, executionMode });
             if (!nextChild?.sessionId) throw new Error(`target ACP provider ${provider} failed to create session`);
             dialogue.child = nextChild;
             dialogue.provider = nextChild.provider || provider;

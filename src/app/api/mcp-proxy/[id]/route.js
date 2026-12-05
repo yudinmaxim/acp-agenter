@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { resolveMcpServerForProxy } from "@/models";
 import { fetchPublic } from "@/shared/utils/ssrfGuard.js";
 import { MCP_PROXY_KEY_HEADER, isMcpProxyKeyValid } from "@/lib/mcp/proxyKey.js";
+import { MEMORY_MCP_PROXY_ID } from "@/lib/mcp/memoryTarget.js";
+import { handleMemoryMcpHttp } from "@/lib/memory/mcpHttp.js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,6 +49,12 @@ async function handle(request, { params, method }) {
 
   if (!isMcpProxyKeyValid(request.headers.get(MCP_PROXY_KEY_HEADER))) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  // Built-in server: project memory lives in our own database, so there is no
+  // upstream to proxy to — the JSON-RPC is answered in-process instead.
+  if (id === MEMORY_MCP_PROXY_ID) {
+    return handleMemoryMcpHttp(request);
   }
 
   const target = await resolveMcpServerForProxy(id);
