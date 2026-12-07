@@ -5,7 +5,7 @@
 # container instead of patching the existing one.
 #
 # Transitional name: the host stack is still on the pre-rebrand
-# "9router-acp-ui". After the host migration described in
+# "acp-agenter-acp-ui". After the host migration described in
 # REBRAND-FS-MIGRATION.md (step 4), flip this key and the two `up -d`
 # lines below to "acp-agenter-acp-ui" together with /home/maxim/vpn.
 #
@@ -18,14 +18,14 @@
 #     -f docker-compose.yml \
 #     -f docker-compose.vpn.yml \
 #     -f "$ACPAGENTER_REPO_DIR/host-runner/docker-compose.hostrunner.yml" \
-#     up -d 9router-acp-ui
+#     up -d acp-agenter-acp-ui
 #
 # The same overlay works with the alternative channel:
 #   docker compose -p vpn \
 #     -f docker-compose.yml \
 #     -f docker-compose.vpn-hiddify.yml \
 #     -f "$ACPAGENTER_REPO_DIR/host-runner/docker-compose.hostrunner.yml" \
-#     up -d 9router-acp-ui
+#     up -d acp-agenter-acp-ui
 #
 # The operator still runs host-runner/daemon.py on the host (systemd --user);
 # this file only gives the in-container MCP plugin access to the two queue
@@ -33,7 +33,7 @@
 services:
   # Must match the service name in /home/maxim/vpn/docker-compose.yml.
   # Transitional: that stack still uses the pre-rebrand name; rename both at once.
-  9router-acp-ui:
+  acp-agenter-acp-ui:
     # Built image name. Service/container/volume names stay as-is for
     # compatibility with existing /home/maxim/vpn compose files.
     image: acp-agenter:latest

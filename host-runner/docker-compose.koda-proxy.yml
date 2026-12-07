@@ -11,7 +11,7 @@
 #     -f docker-compose.vpn.yml \
 #     -f /home/maxim/Projects/.../host-runner/docker-compose.hostrunner.yml \
 #     -f /home/maxim/Projects/.../host-runner/docker-compose.koda-proxy.yml \
-#     up -d 9router-acp-ui koda-proxy
+#     up -d acp-agenter-acp-ui koda-proxy
 #
 # Transitional name (host stack not migrated yet): rename to
 # "acp-agenter-acp-ui" together with /home/maxim/vpn — see
@@ -27,7 +27,7 @@ services:
   # NOTE: the key MUST be the service name defined in
   # /home/maxim/vpn/docker-compose.yml. That file has not been migrated yet,
   # so this stays on the pre-rebrand name; flip both together (see below).
-  9router-acp-ui:
+  acp-agenter-acp-ui:
     environment:
       # No proxy env by design: providers connect directly unless the operator
       # sets a proxy URL in their dashboard card. For Koda, set
