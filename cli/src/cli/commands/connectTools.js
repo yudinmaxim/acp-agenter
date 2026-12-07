@@ -370,11 +370,14 @@ const kilo = {
     const file = kiloPath();
     const auth = readJson(file) || {};
     auth["openai-compatible"] = { type: "api-key", apiKey, baseUrl: v1(baseUrl), model };
+    delete auth["acp-agenter"];
+    delete auth["9router"];
     writeJson(file, auth);
     return [file];
   },
   async show() {
-    const a = readJson(kiloPath())?.["openai-compatible"];
+    const a = readJson(kiloPath())?.["openai-compatible"]
+      ?? ourProviderValue(readJson(kiloPath()));
     return { baseUrl: a?.baseUrl, apiKey: a?.apiKey, models: isStr(a?.model) ? { main: a.model } : {} };
   },
   async reset() {

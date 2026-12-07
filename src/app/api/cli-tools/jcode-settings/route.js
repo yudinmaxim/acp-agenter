@@ -18,6 +18,16 @@ const getProviderEnvPath = () => {
   return path.join(configDir, "jcode", "provider-acp-agenter.env");
 };
 
+// Pre-rebrand env file name — removed on apply/reset.
+const getLegacyProviderEnvPath = () => {
+  const configDir = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+  return path.join(configDir, "jcode", "provider-9router.env");
+};
+
+const removeLegacyProviderEnv = async () => {
+  try { await fs.unlink(getLegacyProviderEnvPath()); } catch {}
+};
+
 const checkJcodeInstalled = async () => {
   try {
     const isWindows = os.platform() === "win32";
@@ -171,7 +181,9 @@ export async function POST(request) {
 
     const env = await readProviderEnv();
     env.JCODE_ACPAGENTER_API_KEY = apiKey;
+    delete env.JCODE_9ROUTER_API_KEY;
     await writeProviderEnv(env);
+    await removeLegacyProviderEnv();
 
     return NextResponse.json({
       success: true,
@@ -202,7 +214,9 @@ export async function DELETE() {
 
     const env = await readProviderEnv();
     delete env.JCODE_ACPAGENTER_API_KEY;
+    delete env.JCODE_9ROUTER_API_KEY;
     await writeProviderEnv(env);
+    await removeLegacyProviderEnv();
 
     return NextResponse.json({
       success: true,

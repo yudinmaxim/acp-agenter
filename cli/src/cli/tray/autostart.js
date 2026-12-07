@@ -5,6 +5,10 @@ const { execSync } = require("child_process");
 
 const APP_NAME = "acp-agenter";
 const APP_LABEL = "com.acp-agenter.autostart";
+// Pre-rebrand autostart registrations — removed on enable/disable so an
+// upgraded install doesn't end up with two tray entries at login.
+const LEGACY_APP_NAME = "9router";
+const LEGACY_APP_LABEL = "com.9router.autostart";
 
 /**
  * Resolve the absolute path to this package's cli.js.
@@ -50,6 +54,7 @@ function enableAutoStart(cliPath) {
   if (!["darwin", "win32", "linux"].includes(platform)) return false;
   if (platform === "linux" && !process.env.DISPLAY) return false;
 
+  removeLegacyAutoStart();
   try {
     if (platform === "darwin") return enableMacOS(cliPath);
     if (platform === "win32") return enableWindows(cliPath);
@@ -66,6 +71,7 @@ function enableAutoStart(cliPath) {
  */
 function disableAutoStart() {
   const platform = process.platform;
+  removeLegacyAutoStart();
   try {
     if (platform === "darwin") return disableMacOS();
     if (platform === "win32") return disableWindows();
@@ -106,6 +112,27 @@ function isAutoStartEnabled() {
     }
   } catch (e) {}
   return false;
+}
+
+/**
+ * Remove pre-rebrand autostart registrations (plist / Startup .vbs / .desktop)
+ * so the old and new tray don't both launch after an upgrade. Best-effort.
+ */
+function removeLegacyAutoStart() {
+  const platform = process.platform;
+  try {
+    if (platform === "darwin") {
+      const plistPath = path.join(os.homedir(), "Library", "LaunchAgents", `${LEGACY_APP_LABEL}.plist`);
+      try { execSync(`launchctl unload "${plistPath}"`, { stdio: "ignore", timeout: 3000 }); } catch (e) {}
+      if (fs.existsSync(plistPath)) fs.unlinkSync(plistPath);
+    } else if (platform === "win32") {
+      const vbsPath = path.join(process.env.APPDATA || "", "Microsoft", "Windows", "Start Menu", "Programs", "Startup", `${LEGACY_APP_NAME}.vbs`);
+      if (fs.existsSync(vbsPath)) fs.unlinkSync(vbsPath);
+    } else if (platform === "linux") {
+      const desktopPath = path.join(os.homedir(), ".config", "autostart", `${LEGACY_APP_NAME}.desktop`);
+      if (fs.existsSync(desktopPath)) fs.unlinkSync(desktopPath);
+    }
+  } catch (e) {}
 }
 
 // ============ macOS ============

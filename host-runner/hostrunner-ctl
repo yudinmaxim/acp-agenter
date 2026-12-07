@@ -27,9 +27,20 @@ import sys
 from pathlib import Path
 
 RUNNER_DIR = Path.home() / ".aag-host-runner"
+LEGACY_RUNNER_DIR = Path.home() / ".9r-host-runner"
 DEFAULT_CONFIG = RUNNER_DIR / "tools.json"
 DEFAULT_AUTH = RUNNER_DIR / "auth.json"
 TEMPLATE_CONFIG = Path(__file__).with_name("tools.json")
+
+
+def migrate_legacy_runner_dir() -> None:
+    """One-shot rename of the pre-rebrand runner dir so whitelist/auth survive."""
+    try:
+        if LEGACY_RUNNER_DIR.is_dir() and not RUNNER_DIR.exists():
+            LEGACY_RUNNER_DIR.rename(RUNNER_DIR)
+            print(f"[hostrunner-ctl] migrated {LEGACY_RUNNER_DIR} → {RUNNER_DIR}")
+    except OSError:
+        pass
 
 
 def load_daemon():
@@ -146,6 +157,7 @@ def main() -> int:
     sub.add_parser("status", help="show what is provisioned").set_defaults(func=cmd_status)
 
     args = parser.parse_args()
+    migrate_legacy_runner_dir()
     return args.func(args)
 
 

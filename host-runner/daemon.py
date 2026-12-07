@@ -818,6 +818,16 @@ def main() -> int:
     parser.add_argument("--out", dest="out_dir", default=os.environ.get("HOST_RUNNER_OUT_DIR", "/home/maxim/.aag-host-runner/out"))
     args = parser.parse_args()
 
+    # One-shot migration of the pre-rebrand runner dir (whitelist + auth).
+    runner_dir = Path.home() / ".aag-host-runner"
+    legacy_runner_dir = Path.home() / ".9r-host-runner"
+    try:
+        if legacy_runner_dir.is_dir() and not runner_dir.exists():
+            legacy_runner_dir.rename(runner_dir)
+            print(f"[hostrunner] migrated {legacy_runner_dir} → {runner_dir}", flush=True)
+    except OSError:
+        pass
+
     config_path = Path(args.config).expanduser()
     auth_path = Path(args.auth).expanduser()
     config = load_config(config_path)

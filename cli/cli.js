@@ -99,6 +99,14 @@ if (args[0] === "host-runner" && (args[1] === "setup" || args[1] === "init" || a
     r = spawnSync("python3", [ctl, "set-password"], { stdio: "inherit" });
     if (r.status !== 0) { console.error("❌ set-password failed"); process.exit(r.status || 1); }
     console.log("\n📋 Installing systemd user service...");
+    // Drop the pre-rebrand unit so both don't run after upgrade.
+    const legacyUnit = path.join(os.homedir(), ".config", "systemd", "user", "9r-host-runner.service");
+    try {
+      if (fs.existsSync(legacyUnit)) {
+        try { execSync("systemctl --user disable --now 9r-host-runner", { stdio: "ignore" }); } catch {}
+        fs.unlinkSync(legacyUnit);
+      }
+    } catch {}
     const unitSrc = path.join(repoRoot, "host-runner", "systemd", "aag-host-runner.service");
     const unitDst = path.join(os.homedir(), ".config", "systemd", "user", "aag-host-runner.service");
     if (fs.existsSync(unitSrc)) {

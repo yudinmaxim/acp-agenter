@@ -26,5 +26,8 @@ services:
       - "8787:8787"
 
 volumes:
+  # Pre-rebrand installs used the "9router-data" named volume. Docker can't
+  # rename volumes — copy once if you want to keep the old data:
+  #   docker run --rm -v 9router-data:/from -v acp-agenter-data:/to alpine sh -c 'cp -a /from/. /to/'
   acp-agenter-data:
     name: acp-agenter-data
