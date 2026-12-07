@@ -21,7 +21,7 @@
 | Docker-volume | `9router-acp-data` | `acp-agenter-acp-data` |
 | `NINEROUTER_TRUSTED_PEERS` в `~/vpn/docker-compose.yml` | старое имя | `ACPAGENTER_TRUSTED_PEERS` (fallback уже есть, но лучше переименовать) |
 | `~/vpn/*.yml`, `~/vpn/*.sh`, `~/vpn/README.md` | абсолютные пути на `9router-max-exp`, имя сервиса | `${ACPAGENTER_REPO_DIR}` и `acp-agenter-*` |
-| `~/.config/opencode/opencode.json` | `host-runner/plugin.mjs` в старом каталоге; `~/.9r-host-runner/{in,out}` | новый каталог; `~/.aag-host-runner/{in,out}` |
+| `~/.config/opencode/opencode.json` | статический MCP `hostrunner` (уже удалён) | ничего: hostrunner инжектится рантаймом в `session/new mcpServers` |
 
 `~/vpn/.env` уже создан с `ACPAGENTER_REPO_DIR` — после переименования в нём
 нужно поменять одно значение.
@@ -226,29 +226,17 @@ systemctl --user status aag-host-runner --no-pager
 После этого `~/.aag-host-runner/tools.json` — живой whitelist, а
 `~/.aag-host-runner/in|out` доступны контейнеру на запись.
 
-### 6. Обновить конфиг opencode (hostrunner MCP)
+### 6. Конфиг opencode — действий не требуется
 
-Файл: `~/.config/opencode/opencode.json` (в контейнере он же
-`/home/node/.config/opencode/opencode.json`).
+Статический `mcp.servers.hostrunner` удалён из
+`~/.config/opencode/opencode.json`. Для ACP-сессий hostrunner приходит в
+`session/new mcpServers` из `src/lib/mcp/proxyTargets.js`
+(`ACPAGENTER_HOST_RUNNER=1` в overlay). Если понадобится hostrunner в прямом
+(не ACP) opencode — вернуть запись вручную, уже с путями
+`~/.aag-host-runner/{in,out}`.
 
-```bash
-python3 - <<'PY'
-import json, pathlib, shutil
-p = pathlib.Path.home()/".config/opencode/opencode.json"
-shutil.copy2(p, str(p)+".bak")
-d = json.loads(p.read_text())
-srv = d["mcp"]["servers"]["hostrunner"]
-srv["command"] = [c.replace("/9router-max-exp/", "/acp-agenter-max-exp/") for c in srv["command"]]
-env = srv["environment"]
-for k in ("HOST_RUNNER_IN_DIR", "HOST_RUNNER_OUT_DIR"):
-    env[k] = env[k].replace("/.9r-host-runner/", "/.aag-host-runner/")
-p.write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
-print("updated:", srv["command"], env)
-PY
-```
-
-Перезапустить opencode (сессия в старом каталоге всё равно должна быть
-переоткрыта после `mv`).
+Перезапустить opencode всё равно нужно: сессия в старом каталоге после `mv`
+недействительна.
 
 ### 7. acp-bridge / Zed
 
