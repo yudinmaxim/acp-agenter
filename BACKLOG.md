@@ -167,7 +167,8 @@
 
 ## От человека
 
-/home/maxim/Projects/personal-projects/acp-agenter-max-exp/adversarial-self-reasoning.md - надо доавить в наши скиллы и описать что это и зачем оно
+- [x] Five-Lens (adversarial self-reasoning) добавлен как bundled-скилл:
+  `skills/adversarial-self-reasoning/SKILL.md` (портативный промпт — там же).
 
 При получении данныхъ от агента для построения меню с режимами работы агента и т.д. надо ДОПОЛНЯТЬ наше меню, но не ЗАМЕНЯТЬ наше меню.
 

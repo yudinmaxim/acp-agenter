@@ -19,6 +19,7 @@ Drop-in skills for any AI agent (Claude, Cursor, ChatGPT, custom SDK). Just **co
 | Web fetch (URL → markdown) | https://raw.githubusercontent.com/yudinmaxim/acp-agenter/refs/heads/master/skills/acp-agenter-web-fetch/SKILL.md |
 | **Agentic Algorithm Engineering** (measured code optimization) | Bundled in AcpAgenter for ACP agents; invoke with `$aae` or ask to use the AAE skill |
 | **DESIGN.md design system workflow** | Bundled in AcpAgenter for ACP agents; invoke with `$designmd` or ask to use the DESIGN.md skill |
+| **Adversarial self-reasoning (Five-Lens)** (critical review of substantive answers) | Bundled in AcpAgenter for ACP agents; invoke with `$adversarial-self-reasoning` or ask to use the Five-Lens skill |
 | **LikeC4 DSL** | Install from the Skills page; based on the [official LikeC4 skill](https://github.com/likec4/likec4/tree/main/skills/likec4-dsl) |
 
 ## How to use
@@ -33,10 +34,10 @@ Then ask normally — *"generate an image of a cat"*, *"transcribe this URL"*, e
 
 ## Bundled ACP skills
 
-AAE and the DESIGN.md workflow are shipped with AcpAgenter and available to ACP
-agents (including Codex, Cursor, OpenCode, and other registered ACP providers)
-without copying skills into each project. Invoke a skill explicitly in a user
-request, for example:
+AAE, the DESIGN.md workflow, and the Five-Lens method are shipped with
+AcpAgenter and available to ACP agents (including Codex, Cursor, OpenCode, and
+other registered ACP providers) without copying skills into each project.
+Invoke a skill explicitly in a user request, for example:
 
 ```text
 Use the AAE skill to optimize this project, with at most 5 experiments.
@@ -44,6 +45,10 @@ Use the AAE skill to optimize this project, with at most 5 experiments.
 
 ```text
 Use the designmd skill to implement this screen according to the project's DESIGN.md.
+```
+
+```text
+Use the five-lens skill to check this recommendation before answering.
 ```
 
 AcpAgenter loads the matching instructions from `skills/<skill-id>/SKILL.md` into

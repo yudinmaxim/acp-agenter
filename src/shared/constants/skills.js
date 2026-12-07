@@ -26,6 +26,15 @@ export const SKILLS = [
     bundled: true,
   },
   {
+    id: "adversarial-self-reasoning",
+    name: "Адверсариальная самопроверка (Five-Lens)",
+    description: "Прогоняет ответ через метод пяти линз — исследователь, оппонент, аудитор, экспериментатор, синтезатор — и отделяет факты от допущений, не меняя привычный формат ответа.",
+    aliases: ["пять линз", "five-lens", "five lens", "адверсариальная проверка", "адверсариальную проверку", "самопроверка", "adversarial reasoning"],
+    source: null,
+    icon: "psychology",
+    bundled: true,
+  },
+  {
     id: "host-console",
     name: "Консоль хоста (hostrunner, Docker, E2E)",
     description: "Объясняет, как выполнять команды на хосте из контейнера через hostrunner: Docker/Compose, read-only exec, тесты, а также подъём и проверку изолированного E2E-стека science-to-regions.",
