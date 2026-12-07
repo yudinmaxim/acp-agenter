@@ -13,6 +13,7 @@ pickers.
 - **Usage accounting**: ACP `result.usage` feeds token tracking; cross-process activity markers keep the providers diagram live
 - **Docker**: unified image runs dashboard + `/v1` API + ACP WebSocket in one process; designed to share a network namespace with gluetun so all agent egress is VPN-routed with a fail-closed kill switch
 - **CORS**: `OPTIONS` preflights pass the remote-API auth gate on public LLM routes so browser-plugin clients (e.g. OnlyOffice) can negotiate
+- **Project memory taxonomy**: scopes (`project`/`thread`) and kinds (`note`, `fact`, `decision`, `gotcha`, `todo`, `structure`) are a single shared contract (`src/shared/constants/memory.js`) enforced by the API and the memory MCP; decision cards keep `options`/`chosen`/`rationale`/`consequences`/`decisionStatus` in `projectMemory.meta`, and a `structure` map is rendered first in the prompt digest
 
 ## Fixes
 - Child spawn failures (ENOENT, early exit) reject the open-child promise instead of crashing the server

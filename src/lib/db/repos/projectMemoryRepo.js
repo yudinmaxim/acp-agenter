@@ -11,6 +11,7 @@
 // and exported, so it must not become a secret store. Best-effort only.
 
 import { getAdapter } from "../driver.js";
+import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 import { redactSecrets } from "../../secretRedaction.js";
 
 const SCOPES = new Set(["project", "thread"]);
@@ -33,7 +34,7 @@ async function ensureFts(db) {
 
 function rowToMemory(row) {
   if (!row) return null;
-  return { ...row };
+  return { ...row, meta: parseJson(row.meta, null) };
 }
 
 function now() {
@@ -51,6 +52,7 @@ export async function addMemory({
   kind = "note",
   title = "",
   content,
+  meta = null,
   source = null,
   sourceRef = null,
   status = "active",
@@ -65,6 +67,11 @@ export async function addMemory({
   const ts = now();
   const cleanContent = redactSecrets(content);
   const cleanTitle = redactSecrets(title || "");
+  // meta is free-form JSON from the API/MCP; redact it too so a decision note
+  // cannot smuggle a credential into a table meant to be shareable.
+  const cleanMeta = meta == null
+    ? null
+    : redactSecrets(typeof meta === "string" ? meta : stringifyJson(meta));
 
   const existing = sourceRef
     ? db.get("SELECT id FROM projectMemory WHERE sourceRef = ?", [sourceRef])
@@ -73,18 +80,18 @@ export async function addMemory({
   if (existing) {
     id = existing.id;
     db.run(
-      `UPDATE projectMemory SET zedSessionId=?, scope=?, kind=?, title=?, content=?, source=?,
+      `UPDATE projectMemory SET zedSessionId=?, scope=?, kind=?, title=?, content=?, meta=?, source=?,
        status=?, revision=?, validFrom=?, validTo=?, updatedAt=? WHERE id=?`,
-      [zedSessionId, SCOPES.has(scope) ? scope : "project", kind, cleanTitle, cleanContent,
+      [zedSessionId, SCOPES.has(scope) ? scope : "project", kind, cleanTitle, cleanContent, cleanMeta,
        source, status, revision, validFrom, validTo, ts, id],
     );
   } else {
     const r = db.run(
-      `INSERT INTO projectMemory(projectRoot, zedSessionId, scope, kind, title, content, source,
+      `INSERT INTO projectMemory(projectRoot, zedSessionId, scope, kind, title, content, meta, source,
         sourceRef, status, revision, validFrom, validTo, createdAt, updatedAt)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [projectRoot, zedSessionId, SCOPES.has(scope) ? scope : "project", kind, cleanTitle,
-       cleanContent, source, sourceRef, status, revision, validFrom, validTo, ts, ts],
+       cleanContent, cleanMeta, source, sourceRef, status, revision, validFrom, validTo, ts, ts],
     );
     id = r.lastInsertRowid;
   }
@@ -226,11 +233,22 @@ export async function removeMemory(id) {
 export async function digestMemory({ projectRoot, maxChars = 1800, turnLimit = 8 } = {}) {
   const project = await listMemory({ projectRoot, scope: "project", limit: 20 });
   const turns = await listMemory({ projectRoot, scope: "thread", kind: "turn", limit: turnLimit });
+  // The structure card is a one-screen map, not a fact: keep it first and
+  // bounded so it does not crowd decisions and facts out of the budget.
+  const structure = project.filter((m) => m.kind === "structure");
+  const facts = project.filter((m) => m.kind !== "structure");
   const sections = [];
-  if (project.length) {
+  if (structure.length) {
+    sections.push("Project structure:");
+    for (const m of structure.slice(0, 2)) {
+      sections.push(`- ${m.title || "structure"}: ${(m.content || "").slice(0, 400)}`);
+    }
+  }
+  if (facts.length) {
     sections.push("Project memory:");
-    for (const m of project) {
-      sections.push(`- [${m.kind}] ${m.title || ""}: ${(m.content || "").slice(0, 200)}`);
+    for (const m of facts) {
+      const chosen = m.kind === "decision" && m.meta?.chosen ? ` (chosen: ${m.meta.chosen})` : "";
+      sections.push(`- [${m.kind}] ${m.title || ""}${chosen}: ${(m.content || "").slice(0, 200)}`);
     }
   }
   if (turns.length) {

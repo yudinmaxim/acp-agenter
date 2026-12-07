@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { listMemory, removeMemory, updateMemoryStatus, getMemory } from "@/lib/db/repos/projectMemoryRepo.js";
+import { ALL_MEMORY_KINDS, MEMORY_SCOPES, isMemoryKind, isMemoryScope } from "@/shared/constants/memory.js";
 
 export const dynamic = "force-dynamic";
 
@@ -10,11 +11,19 @@ export async function GET(request) {
   if (!project) {
     return NextResponse.json({ error: "project (projectRoot) is required" }, { status: 400 });
   }
+  const scope = searchParams.get("scope") || null;
+  const kind = searchParams.get("kind") || null;
+  if (scope && !isMemoryScope(scope)) {
+    return NextResponse.json({ error: `scope must be one of: ${MEMORY_SCOPES.join(", ")}` }, { status: 400 });
+  }
+  if (kind && !isMemoryKind(kind)) {
+    return NextResponse.json({ error: `kind must be one of: ${ALL_MEMORY_KINDS.join(", ")}` }, { status: 400 });
+  }
   try {
     const results = await listMemory({
       projectRoot: project,
-      scope: searchParams.get("scope") || null,
-      kind: searchParams.get("kind") || null,
+      scope,
+      kind,
       status: searchParams.get("status") ?? "active",
       limit: Number(searchParams.get("limit")) || 100,
     });

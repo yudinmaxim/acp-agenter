@@ -45,6 +45,35 @@ describe("memory MCP JSON-RPC core", () => {
     const names = res.result.tools.map((t) => t.name);
     expect(names).toEqual(["memory_search", "memory_remember", "memory_digest"]);
     expect(res.result.tools[0].inputSchema.required).toContain("query");
+    const remember = res.result.tools.find((t) => t.name === "memory_remember");
+    expect(remember.inputSchema.properties.kind.enum).toContain("structure");
+    expect(remember.inputSchema.properties.kind.enum).toContain("decision");
+    expect(remember.inputSchema.properties.decisionStatus.enum).toContain("accepted");
+  });
+
+  it("kind=decision stores structured meta without requiring content", async () => {
+    const res = await mcp.handleMemoryMcpPayload(rpc(13, "tools/call", {
+      name: "memory_remember",
+      arguments: {
+        title: "Storage engine",
+        kind: "decision",
+        options: ["SQLite", "JSON files"],
+        chosen: "SQLite",
+        rationale: "FTS + transactions",
+        decisionStatus: "accepted",
+      },
+    }), { projectFallback: PROJ });
+    expect(res.result.isError).toBe(false);
+    const payload = JSON.parse(res.result.content[0].text);
+    expect(payload.kind).toBe("decision");
+
+    const rows = await repo.listMemory({ projectRoot: PROJ, kind: "decision" });
+    const row = rows.find((m) => m.title === "Storage engine");
+    expect(row.meta.chosen).toBe("SQLite");
+    expect(row.meta.options).toEqual(["SQLite", "JSON files"]);
+    expect(row.meta.decisionStatus).toBe("accepted");
+    expect(row.content).toContain("Chosen: SQLite");
+    expect(row.content).toContain("Why: FTS + transactions");
   });
 
   it("remember → search roundtrip uses projectFallback", async () => {

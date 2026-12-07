@@ -3,7 +3,7 @@
 // pre-change safety backup in migrate.js: when the stored version is lower,
 // one lightweight DB backup is taken before applying schema changes. Forgetting
 // to bump only skips that backup — it does NOT break the additive auto-sync.
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -197,6 +197,9 @@ export const TABLES = {
       kind: "TEXT NOT NULL DEFAULT 'note'",
       title: "TEXT",
       content: "TEXT NOT NULL",
+      // Structured extras for typed cards (decision: options/chosen/rationale/
+      // consequences; structure: module map). JSON, never indexed for search.
+      meta: "TEXT",
       source: "TEXT",
       sourceRef: "TEXT",
       status: "TEXT NOT NULL DEFAULT 'active'",

@@ -47,6 +47,40 @@ describe("projectMemoryRepo", () => {
     expect(row.content).toContain("[redacted:token]");
   });
 
+  it("structured decision meta round-trips and stays redacted", async () => {
+    const root = "/tmp/taxonomy-project";
+    const secret = "sk-METASECRET123456";
+    await repo.addMemory({
+      projectRoot: root,
+      kind: "decision",
+      title: "Storage engine",
+      content: "Use SQLite",
+      meta: { options: ["SQLite", "JSON"], chosen: "SQLite", rationale: `token ${secret}`, decisionStatus: "accepted" },
+    });
+    const [row] = await repo.listMemory({ projectRoot: root, kind: "decision" });
+    expect(row.meta.chosen).toBe("SQLite");
+    expect(row.meta.options).toEqual(["SQLite", "JSON"]);
+    expect(row.meta.rationale).not.toContain(secret);
+    expect(row.meta.rationale).toContain("[redacted:token]");
+  });
+
+  it("digest puts the structure map before facts and shows the chosen option", async () => {
+    const root = "/tmp/taxonomy-digest";
+    await repo.addMemory({ projectRoot: root, kind: "structure", title: "layout", content: "- src/lib/memory — MCP + repo" });
+    await repo.addMemory({
+      projectRoot: root,
+      kind: "decision",
+      title: "Memory store",
+      content: "Keep memory in the central DB",
+      meta: { chosen: "central SQLite", decisionStatus: "accepted" },
+    });
+    const digest = await repo.digestMemory({ projectRoot: root });
+    expect(digest).toContain("Project structure:");
+    expect(digest.indexOf("Project structure:")).toBeLessThan(digest.indexOf("Project memory:"));
+    expect(digest).toContain("chosen: central SQLite");
+    expect(digest).toContain("src/lib/memory");
+  });
+
   it("sourceRef upsert is idempotent", async () => {
     const ref = "sess-x:3";
     await repo.addTurnMemory({ zedSessionId: "sess-x", projectRoot: ROOT, provider: "prov-a", userText: "первая версия", assistantText: "ответ", historyIndex: 3 });

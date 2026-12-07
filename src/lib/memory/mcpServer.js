@@ -11,13 +11,20 @@
 // the Zed session cwd and therefore the right default.
 
 import { searchMemory, addMemory, digestMemory } from "../db/repos/projectMemoryRepo.js";
+import {
+  PROJECT_MEMORY_KINDS,
+  DECISION_STATUSES,
+  buildDecisionContent,
+} from "../../shared/constants/memory.js";
 
 export const MEMORY_MCP_SERVER_NAME = "acp-agenter-memory";
 export const MEMORY_MCP_PROTOCOL_VERSION = "2025-06-18";
 
 const MAX_RESULT_CHARS = 8000;
 const SEARCH_DEFAULT_LIMIT = 8;
-const REMEMBER_KINDS = new Set(["note", "fact", "decision", "gotcha", "todo"]);
+const REMEMBER_KINDS = new Set(PROJECT_MEMORY_KINDS);
+const DECISION_STATUS_SET = new Set(DECISION_STATUSES);
+const MAX_OPTIONS = 20;
 
 function textResult(text, isError = false) {
   return {
@@ -48,16 +55,39 @@ const TOOLS = [
   {
     name: "memory_remember",
     description:
-      "Store a durable project fact, decision or note in shared memory so future sessions can find it. Use for knowledge that outlives this conversation — do NOT store secrets, credentials or transient task state.",
+      "Store a durable project fact, decision, structure map or note in shared memory so future sessions can find it. " +
+      "Use kind='decision' for choices/forks (with options, chosen, rationale, consequences), kind='structure' for a map of modules/directories. " +
+      "Use for knowledge that outlives this conversation — do NOT store secrets, credentials or transient task state.",
     inputSchema: {
       type: "object",
       properties: {
-        title: { type: "string", description: "Short label (max ~120 chars)." },
-        content: { type: "string", description: "The fact/decision/note itself." },
-        kind: { type: "string", enum: [...REMEMBER_KINDS], description: "Default 'note'." },
+        title: { type: "string", description: "Short label (max ~120 chars). For a decision, the statement being decided." },
+        content: { type: "string", description: "The fact/decision/note itself. For kind=decision it may be omitted when the structured fields below are given." },
+        kind: {
+          type: "string",
+          enum: [...REMEMBER_KINDS],
+          description:
+            "Default 'note'. Use 'decision' for choices/forks, 'structure' for a map of modules and directories, 'gotcha' for pitfalls.",
+        },
         project: { type: "string", description: "Project root path. Optional — defaults to this session's project." },
+        // Structured decision fields — stored in projectMemory.meta so a future
+        // UI can filter by chosen option or status without parsing Markdown.
+        context: { type: "string", description: "kind=decision: why the choice came up." },
+        options: {
+          type: "array",
+          items: { type: "string" },
+          description: "kind=decision: options/forks that were considered.",
+        },
+        chosen: { type: "string", description: "kind=decision: the option that was chosen." },
+        rationale: { type: "string", description: "kind=decision: why this option won." },
+        consequences: { type: "string", description: "kind=decision: what this choice costs or rules out." },
+        decisionStatus: {
+          type: "string",
+          enum: [...DECISION_STATUSES],
+          description: "kind=decision: lifecycle status (default 'accepted').",
+        },
       },
-      required: ["title", "content"],
+      required: ["title"],
     },
   },
   {
@@ -76,6 +106,10 @@ const TOOLS = [
 function resolveProject(args, fallback) {
   const p = args && typeof args.project === "string" && args.project.trim() ? args.project.trim() : fallback;
   return p || null;
+}
+
+function textField(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : "";
 }
 
 async function callTool(name, args = {}, projectFallback) {
@@ -99,20 +133,48 @@ async function callTool(name, args = {}, projectFallback) {
 
     if (name === "memory_remember") {
       const title = typeof args.title === "string" ? args.title.trim() : "";
-      const content = typeof args.content === "string" ? args.content.trim() : "";
-      if (!title || !content) return textResult("memory_remember requires 'title' and 'content'", true);
+      const rawContent = typeof args.content === "string" ? args.content.trim() : "";
+      const kind = REMEMBER_KINDS.has(args.kind) ? args.kind : "note";
+      const structured = {
+        context: textField(args.context),
+        chosen: textField(args.chosen),
+        rationale: textField(args.rationale),
+        consequences: textField(args.consequences),
+      };
+      const options = Array.isArray(args.options)
+        ? args.options
+            .filter((value) => typeof value === "string" && value.trim())
+            .map((value) => value.trim())
+            .slice(0, MAX_OPTIONS)
+        : [];
+      const content = kind === "decision"
+        ? buildDecisionContent({ content: rawContent, ...structured })
+        : rawContent;
+      if (!title || !content) {
+        return textResult(
+          "memory_remember requires 'title' and non-empty 'content' (kind=decision may use chosen/rationale instead)",
+          true,
+        );
+      }
       const project = resolveProject(args, projectFallback);
       if (!project) return textResult("project is required (pass 'project' or use a session-bound memory endpoint)", true);
-      const kind = REMEMBER_KINDS.has(args.kind) ? args.kind : "note";
+      const meta = kind === "decision"
+        ? {
+            ...(options.length ? { options } : {}),
+            ...Object.fromEntries(Object.entries(structured).filter(([, value]) => value)),
+            decisionStatus: DECISION_STATUS_SET.has(args.decisionStatus) ? args.decisionStatus : "accepted",
+          }
+        : null;
       const { id } = await addMemory({
         projectRoot: project,
         scope: "project",
         kind,
         title: title.slice(0, 200),
         content,
+        meta,
         source: "agent",
       });
-      return jsonResult({ ok: true, id, kind, project });
+      return jsonResult({ ok: true, id, kind, project, ...(meta ? { meta } : {}) });
     }
 
     if (name === "memory_digest") {

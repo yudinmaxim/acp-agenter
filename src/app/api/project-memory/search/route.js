@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { searchMemory } from "@/lib/db/repos/projectMemoryRepo.js";
+import { ALL_MEMORY_KINDS, MEMORY_SCOPES, isMemoryKind, isMemoryScope } from "@/shared/constants/memory.js";
 
 export const dynamic = "force-dynamic";
 
@@ -13,12 +14,23 @@ export async function GET(request) {
   if (!project) {
     return NextResponse.json({ error: "project (projectRoot) is required" }, { status: 400 });
   }
+  const scope = searchParams.get("scope") || null;
+  const kinds = searchParams.get("kinds") ? searchParams.get("kinds").split(",").filter(Boolean) : null;
+  if (scope && !isMemoryScope(scope)) {
+    return NextResponse.json({ error: `scope must be one of: ${MEMORY_SCOPES.join(", ")}` }, { status: 400 });
+  }
+  const badKinds = (kinds || []).filter((kind) => !isMemoryKind(kind));
+  if (badKinds.length) {
+    return NextResponse.json(
+      { error: `unknown kind(s): ${badKinds.join(", ")}; allowed: ${ALL_MEMORY_KINDS.join(", ")}` },
+      { status: 400 },
+    );
+  }
   try {
-    const kinds = searchParams.get("kinds") ? searchParams.get("kinds").split(",") : null;
     const results = await searchMemory({
       projectRoot: project,
       q,
-      scope: searchParams.get("scope") || null,
+      scope,
       kinds,
       limit: Number(searchParams.get("limit")) || 10,
     });

@@ -116,6 +116,7 @@ tests/node_modules
 !docs/ACP-SERVER-SPEC.md
 !docs/ACP-HANDOFF.md
 !docs/ACP-JOURNAL.md
+!docs/MEMORY-COORDINATOR-PLAN.md
 
 # Python bytecode
 __pycache__/
