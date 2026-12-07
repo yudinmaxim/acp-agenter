@@ -29,3 +29,19 @@ networking. Use the `hostrunner` MCP tools instead:
 Pass `waitMs: 0` for long E2E runs, then poll `hostrunner_status` until the
 status is terminal, using `hostrunner_tail` in between. Never attempt to bypass
 the whitelist with a shell command.
+
+## Build
+
+- `npm run build` — webpack release build (used by Docker and CLI packaging).
+  Produces a ~67 MB `.next/standalone`.
+- `npm run build:turbo` — Turbopack build. Roughly 2.5× faster locally
+  (~27 s vs ~65 s here), but dynamic `fs` access in `src/lib` and `open-sse`
+  makes Turbopack trace the whole project, so standalone balloons to ~150 MB.
+  Use it for quick local checks, never for release artifacts.
+- `next.config.mjs` keeps a custom `webpack()` hook (fs/path browser fallbacks +
+  watcher ignores). It is not the cause of slow builds — removing it measured
+  within noise (~65–70 s either way).
+- If `__NEXT_PRIVATE_STANDALONE_CONFIG` is exported in the shell environment,
+  unset it before building (`env -u __NEXT_PRIVATE_STANDALONE_CONFIG npm run
+  build`). It pins `outputFileTracingRoot` to a stale path (e.g. `/app`), which
+  silently corrupts standalone output.
