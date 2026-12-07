@@ -253,9 +253,9 @@ for model in models:
 
 ```bash
 # .env file
-ROUTER_API_KEY=your-api-key-from-dashboard
-ROUTER_BASE_URL=http://localhost:20128/v1
-ROUTER_MODEL=cc/claude-sonnet-4-20250514
+ACPAGENTER_API_KEY=your-api-key-from-dashboard
+ACPAGENTER_BASE_URL=http://localhost:20128/v1
+ACPAGENTER_MODEL=cc/claude-sonnet-4-20250514
 ```
 
 ```python
@@ -263,8 +263,8 @@ import os
 from openai import OpenAI
 
 client = OpenAI(
-    api_key=os.getenv("ROUTER_API_KEY"),
-    base_url=os.getenv("ROUTER_BASE_URL")
+    api_key=os.getenv("ACPAGENTER_API_KEY"),
+    base_url=os.getenv("ACPAGENTER_BASE_URL")
 )
 ```
 
