@@ -1,29 +1,39 @@
 # Overlay for the experimental acp-agenter ACP container.
 #
-# The service name MUST match the one in /home/maxim/vpn/docker-compose.yml
-# ("acp-agenter-acp-ui"); the older name "acp-agenter-acp" created a second unwanted
+# The service key below MUST match the service name in
+# /home/maxim/vpn/docker-compose.yml — otherwise Compose adds a second
 # container instead of patching the existing one.
+#
+# Transitional name: the host stack is still on the pre-rebrand
+# "9router-acp-ui". After the host migration described in
+# docs/REBRAND-FS-MIGRATION.md (step 4), flip this key and the two `up -d`
+# lines below to "acp-agenter-acp-ui" together with /home/maxim/vpn.
+#
+# Requires ACPAGENTER_REPO_DIR in the compose project's .env (e.g.
+# /home/maxim/vpn/.env) so this overlay does not embed the absolute clone path.
 #
 # Usage (keep the existing Compose project name!):
 #   cd /home/maxim/vpn
 #   docker compose -p vpn \
 #     -f docker-compose.yml \
 #     -f docker-compose.vpn.yml \
-#     -f /home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-compose.hostrunner.yml \
-#     up -d acp-agenter-acp-ui
+#     -f "$ACPAGENTER_REPO_DIR/host-runner/docker-compose.hostrunner.yml" \
+#     up -d 9router-acp-ui
 #
 # The same overlay works with the alternative channel:
 #   docker compose -p vpn \
 #     -f docker-compose.yml \
 #     -f docker-compose.vpn-hiddify.yml \
-#     -f /home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-compose.hostrunner.yml \
-#     up -d acp-agenter-acp-ui
+#     -f "$ACPAGENTER_REPO_DIR/host-runner/docker-compose.hostrunner.yml" \
+#     up -d 9router-acp-ui
 #
 # The operator still runs host-runner/daemon.py on the host (systemd --user);
 # this file only gives the in-container MCP plugin access to the two queue
 # directories and switches the optional stdio MCP server on.
 services:
-  acp-agenter-acp-ui:
+  # Must match the service name in /home/maxim/vpn/docker-compose.yml.
+  # Transitional: that stack still uses the pre-rebrand name; rename both at once.
+  9router-acp-ui:
     # Built image name. Service/container/volume names stay as-is for
     # compatibility with existing /home/maxim/vpn compose files.
     image: acp-agenter:latest
@@ -31,8 +41,8 @@ services:
     # prebuilt image without it would make the runner invisible to agents.
     # The base compose already has the same build block; this is idempotent.
     build:
-      context: /home/maxim/Projects/personal-projects/acp-agenter-max-exp
-      dockerfile: /home/maxim/Projects/personal-projects/acp-agenter-max-exp/Dockerfile
+      context: ${ACPAGENTER_REPO_DIR:?set ACPAGENTER_REPO_DIR in /home/maxim/vpn/.env}
+      dockerfile: ${ACPAGENTER_REPO_DIR}/Dockerfile
       args:
         NODE_IMAGE: node:22-bookworm-slim
         APP_VERSION: experimental-vpn

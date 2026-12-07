@@ -3,7 +3,7 @@
 
   # AcpAgenter — ACP agents + free AI router & token saver
 
-  **A fork of acp-agenter: local ACP agents (Codex, OpenCode, Devin CLI, Koda) as providers, RTK/Headroom token savings and host access via HostRunner.**
+  **A community fork of the upstream project by decolua: local ACP agents (Codex, OpenCode, Devin CLI, Koda) as providers, RTK/Headroom token savings and host access via HostRunner.**
 
   [![GitHub](https://img.shields.io/badge/github-yudinmaxim%2Facp--agenter-blue?logo=github)](https://github.com/yudinmaxim/acp-agenter)
   [![License](https://img.shields.io/badge/license-MIT-green)](../LICENSE)
@@ -13,12 +13,12 @@
 
 ---
 
-> ## AcpAgenter is a fork of acp-agenter
+> ## AcpAgenter is a community fork
 >
 > The [Russian README](../README.md) carries the full fork overview — ACP
 > agents, Koda, HostRunner, skills and deployment. Everything below is
-> upstream documentation: `npm i -g acp-agenter` and `yudinmaxim/acp-agenter` images
-> refer to upstream, not to this fork.
+> inherited upstream documentation and refers to the upstream project, not to
+> this fork. The MIT copyright notice stays with the upstream authors.
 
 ---
 

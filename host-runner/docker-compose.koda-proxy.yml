@@ -11,16 +11,23 @@
 #     -f docker-compose.vpn.yml \
 #     -f /home/maxim/Projects/.../host-runner/docker-compose.hostrunner.yml \
 #     -f /home/maxim/Projects/.../host-runner/docker-compose.koda-proxy.yml \
-#     up -d acp-agenter-acp-ui koda-proxy
+#     up -d 9router-acp-ui koda-proxy
 #
-# KODA_PROXY is injected automatically via the acp-agenter-acp-ui environment
+# Transitional name (host stack not migrated yet): rename to
+# "acp-agenter-acp-ui" together with /home/maxim/vpn — see
+# docs/REBRAND-FS-MIGRATION.md (step 4).
+#
+# KODA_PROXY is injected automatically via the main container's environment
 # below — no manual UI configuration needed.
 #
 # The proxy listens on port 8888 inside the Docker network (not on the host).
 services:
   # Inject KODA_PROXY into the main container so the koda-acp executor
   # automatically passes --proxy to the koda CLI.
-  acp-agenter-acp-ui:
+  # NOTE: the key MUST be the service name defined in
+  # /home/maxim/vpn/docker-compose.yml. That file has not been migrated yet,
+  # so this stays on the pre-rebrand name; flip both together (see below).
+  9router-acp-ui:
     environment:
       # No proxy env by design: providers connect directly unless the operator
       # sets a proxy URL in their dashboard card. For Koda, set
@@ -45,7 +52,10 @@ services:
       PROXY_HOST: "0.0.0.0"
       PROXY_PORT: "8888"
     volumes:
-      - /home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/koda-proxy.js:/app/koda-proxy.js:ro
+      # Absolute path is required (relative paths resolve against the compose
+      # project dir, /home/maxim/vpn, not this file). Set it once in the
+      # compose project's .env, so this file does not embed the clone path.
+      - ${ACPAGENTER_REPO_DIR:?set ACPAGENTER_REPO_DIR in /home/maxim/vpn/.env}/host-runner/koda-proxy.js:/app/koda-proxy.js:ro
     ports:
       # Optional: expose on host for debugging. Remove if not needed.
       - "127.0.0.1:8888:8888"

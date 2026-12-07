@@ -1,6 +1,6 @@
-# acp-agenter-max — форк acp-agenter
+# acp-agenter-max — форк проекта decolua
 
-Личная сборка [acp-agenter](https://github.com/yudinmaxim/acp-agenter) от `decolua`.
+Личная сборка [acp-agenter](https://github.com/yudinmaxim/acp-agenter) — форк проекта `decolua` (MIT).
 Форк нужен для трёх вещей, которых нет в апстриме:
 
 - **ACP-провайдеры** — автономные агенты через локальные CLI: `cursor-acp` (`ca`),
@@ -192,8 +192,8 @@ npx vitest run unit/cursor-acp-executor.test.js unit/cursor-usage.test.js
 
 ```bash
 git remote -v
-# origin    git@github.com:yudinmaxim/acp-agenter-max.git   ← свой форк
-# upstream  git@github.com:yudinmaxim/acp-agenter.git          ← только читать
+# origin    git@github.com:yudinmaxim/acp-agenter.git       ← свой форк
+# upstream  git@github.com:decolua/9router.git              ← апстрим (decolua), только читать
 
 git fetch upstream
 git log upstream/master..max      # что здесь есть моего

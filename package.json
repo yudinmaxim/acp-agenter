@@ -1,7 +1,7 @@
 {
   "name": "acp-agenter",
   "version": "0.5.99-fork.1",
-  "description": "AcpAgenter — Multiprovider Agent (community fork of AcpAgenter)",
+  "description": "AcpAgenter — Multiprovider Agent (community fork)",
   "private": true,
   "scripts": {
     "dev": "next dev --port 20127",
@@ -51,6 +51,7 @@
     "sql.js": "^1.14.1",
     "undici": "^7.19.2",
     "uuid": "^13.0.0",
+    "ws": "^8.23.1",
     "zustand": "^5.0.10"
   },
   "optionalDependencies": {
