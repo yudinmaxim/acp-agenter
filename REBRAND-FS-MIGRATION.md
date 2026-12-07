@@ -156,7 +156,7 @@ sed -i \
   docker-compose.yml
 
 sed -i \
-  -e 's/^  9router-acp-ui:/  acp-agenter-acp-ui:/' \
+  -e 's/9router-acp-ui/acp-agenter-acp-ui/g' \
   -e 's/9router VPN/acp-agenter VPN/' \
   docker-compose.vpn.yml docker-compose.vpn-hiddify.yml
 
@@ -187,10 +187,10 @@ docker compose -p vpn -f docker-compose.yml -f docker-compose.vpn.yml config --s
 
 ```bash
 cd ~/Projects/personal-projects/acp-agenter-max-exp
-sed -i 's/^  9router-acp-ui:/  acp-agenter-acp-ui:/' \
+sed -i 's/9router-acp-ui/acp-agenter-acp-ui/g' \
   host-runner/docker-compose.hostrunner.yml \
   host-runner/docker-compose.koda-proxy.yml
-# убрать комментарии про «transitional»
+# убрать комментарии про «Transitional name» — они больше не актуальны
 git diff -- host-runner/docker-compose.*.yml
 ```
 
