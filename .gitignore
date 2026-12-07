@@ -108,6 +108,7 @@ debug.log
 # Dart build artifacts (acp-bridge)
 acp-bridge/.dart_tool/
 acp-bridge/build/
+acp-bridge/dist/
 
 # Local test scratch deps
 tests/node_modules
