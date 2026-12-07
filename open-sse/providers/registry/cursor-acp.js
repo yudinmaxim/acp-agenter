@@ -28,7 +28,7 @@ export default {
     website: "https://cursor.com",
     notice: {
       signupUrl: "https://cursor.com/cli",
-      text: "Install `cursor-agent` (npm i -g cursor-agent) and run `cursor-agent login`. 9router then drives it over ACP; override the binary path with CLI_CURSOR_BIN.",
+      text: "Install `cursor-agent` (npm i -g cursor-agent) and run `cursor-agent login`. acp-agenter then drives it over ACP; override the binary path with CLI_CURSOR_BIN.",
     },
   },
   category: "free",

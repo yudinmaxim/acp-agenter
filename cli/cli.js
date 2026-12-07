@@ -67,7 +67,7 @@ const { ensureSqliteRuntime, buildEnvWithRuntime } = require("./hooks/sqliteRunt
 const { ensureTrayRuntime } = require("./hooks/trayRuntime");
 const args = process.argv.slice(2);
 
-// Subcommands (`9router xai video …`) run against an already-running gateway
+// Subcommands (`acp-agenter xai video …`) run against an already-running gateway
 // and bypass the launcher flow (no runtime self-heal, no server spawn).
 if (args[0] === "xai" && args[1] === "video") {
   const { run } = require("./src/cli/commands/xaiVideo");
@@ -99,15 +99,15 @@ if (args[0] === "host-runner" && (args[1] === "setup" || args[1] === "init" || a
     r = spawnSync("python3", [ctl, "set-password"], { stdio: "inherit" });
     if (r.status !== 0) { console.error("❌ set-password failed"); process.exit(r.status || 1); }
     console.log("\n📋 Installing systemd user service...");
-    const unitSrc = path.join(repoRoot, "host-runner", "systemd", "9r-host-runner.service");
-    const unitDst = path.join(os.homedir(), ".config", "systemd", "user", "9r-host-runner.service");
+    const unitSrc = path.join(repoRoot, "host-runner", "systemd", "aag-host-runner.service");
+    const unitDst = path.join(os.homedir(), ".config", "systemd", "user", "aag-host-runner.service");
     if (fs.existsSync(unitSrc)) {
       fs.mkdirSync(path.dirname(unitDst), { recursive: true });
       fs.copyFileSync(unitSrc, unitDst);
       try { execSync("systemctl --user daemon-reload", { stdio: "inherit" }); } catch {}
-      try { execSync("systemctl --user enable --now 9r-host-runner", { stdio: "inherit" }); } catch (e) {
+      try { execSync("systemctl --user enable --now aag-host-runner", { stdio: "inherit" }); } catch (e) {
         console.warn("⚠️  Could not enable systemd service (maybe no systemd). Run manually:");
-        console.warn("   systemctl --user daemon-reload && systemctl --user enable --now 9r-host-runner");
+        console.warn("   systemctl --user daemon-reload && systemctl --user enable --now aag-host-runner");
       }
     } else {
       console.warn("⚠️  systemd unit not found; run daemon manually: python3 " + ctl.replace("hostrunner-ctl", "daemon.py"));
@@ -120,9 +120,9 @@ if (args[0] === "host-runner" && (args[1] === "setup" || args[1] === "init" || a
   return;
 }
 
-// `9router connect <url>` configures local CLI tools against a remote server, and
-// `9router show` prints what they're currently set to — no local server, no
-// runtime deps. Usable via `npx 9router …`.
+// `acp-agenter connect <url>` configures local CLI tools against a remote server, and
+// `acp-agenter show` prints what they're currently set to — no local server, no
+// runtime deps. Usable via `npx acp-agenter …`.
 if (args[0] === "connect" || args[0] === "show") {
   const { run } = require(args[0] === "show" ? "./src/cli/commands/show" : "./src/cli/commands/connect");
   run(args.slice(1))
@@ -134,7 +134,7 @@ if (args[0] === "connect" || args[0] === "show") {
   return;
 }
 
-// Self-heal SQLite runtime deps (sql.js + better-sqlite3) into ~/.9router/runtime
+// Self-heal SQLite runtime deps (sql.js + better-sqlite3) into ~/.acp-agenter/runtime
 // so the server can resolve them via NODE_PATH. Best-effort — sql.js is required,
 // better-sqlite3 is optional. Logs to stderr only on failure.
 try { ensureSqliteRuntime({ silent: true }); } catch {}
@@ -164,9 +164,9 @@ function getDisplayHost() {
   return host === DEFAULT_HOST ? "localhost" : host;
 }
 const MAX_PORT_ATTEMPTS = 10;
-// Identifiers for killAllAppProcesses - only kill 9router specifically
+// Identifiers for killAllAppProcesses - only kill acp-agenter specifically
 const PROCESS_IDENTIFIERS = [
-  '9router'  // Only package name - avoid killing other apps
+  'acp-agenter'  // Only package name - avoid killing other apps
 ];
 
 // Parse arguments
@@ -208,10 +208,10 @@ Options:
   -v, --version       Show version
 
 Commands:
-  connect <server-url> Configure Claude Code for a remote 9router server
-                      (npx 9router connect http://host:20128 — no install needed)
-  show [tool…]        Show each CLI tool's current 9router config and models
-                      (e.g. 9router show claude)
+  connect <server-url> Configure Claude Code for a remote acp-agenter server
+                      (npx acp-agenter connect http://host:20128 — no install needed)
+  show [tool…]        Show each CLI tool's current acp-agenter config and models
+                      (e.g. acp-agenter show claude)
   xai video --prompt "..." --output video.mp4
                       Generate a Grok Imagine video via the running gateway
                       (see: ${APP_NAME} xai video --help)
@@ -246,8 +246,8 @@ function compareVersions(a, b) {
 // Get app data dir (matches app/src/lib/dataDir.js convention)
 function getAppDataDir() {
   return process.platform === "win32"
-    ? path.join(process.env.APPDATA || "", "9router")
-    : path.join(os.homedir(), ".9router");
+    ? path.join(process.env.APPDATA || "", "acp-agenter")
+    : path.join(os.homedir(), ".acp-agenter");
 }
 
 // Kill PID from file (best-effort, removes file after)
@@ -304,7 +304,7 @@ function killCloudflaredByAppPort(appPort) {
   return pids;
 }
 
-// Kill all 9router processes
+// Kill all acp-agenter processes
 function killAllAppProcesses(appPort) {
   return new Promise((resolve) => {
     try {
@@ -331,11 +331,11 @@ function killAllAppProcesses(appPort) {
           });
           const lines = output.split("\n").slice(1).filter(l => l.trim());
           lines.forEach(line => {
-            // Whitelist: real node process running 9router/cli.js, or next-server.
-            // Avoids killing editors/grep/strace/cursor that just have "9router" in cmdline.
+            // Whitelist: real node process running acp-agenter/cli.js, or next-server.
+            // Avoids killing editors/grep/strace/cursor that just have "acp-agenter" in cmdline.
             const cmd = line.toLowerCase();
             const isAppProcess =
-              (cmd.includes("node") && cmd.includes("9router") && (cmd.includes("cli.js") || cmd.includes("\\9router") || cmd.includes("/9router")))
+              (cmd.includes("node") && cmd.includes("acp-agenter") && (cmd.includes("cli.js") || cmd.includes("\\acp-agenter") || cmd.includes("/acp-agenter")))
               || cmd.includes("next-server");
             if (isAppProcess) {
               const match = line.match(/^"(\d+)"/);
@@ -357,11 +357,11 @@ function killAllAppProcesses(appPort) {
           const lines = output.split('\n');
 
           lines.forEach(line => {
-            // Whitelist: real node process running 9router/cli.js, or next-server.
-            // Avoids killing grep/strace/editors/cursor that incidentally match "9router".
+            // Whitelist: real node process running acp-agenter/cli.js, or next-server.
+            // Avoids killing grep/strace/editors/cursor that incidentally match "acp-agenter".
             const cmd = line.toLowerCase();
             const isAppProcess =
-              (cmd.includes("node") && cmd.includes("9router") && (cmd.includes("cli.js") || cmd.includes("/9router")))
+              (cmd.includes("node") && cmd.includes("acp-agenter") && (cmd.includes("cli.js") || cmd.includes("/acp-agenter")))
               || cmd.includes("next-server");
             if (isAppProcess) {
               const parts = line.trim().split(/\s+/);
@@ -624,7 +624,7 @@ async function showInterfaceMenu(latestVersion) {
   let subtitle = `🚀 Server: \x1b[32m${serverUrl}\x1b[0m`;
   // First launch: point the operator at the in-dashboard setup wizard instead
   // of duplicating the setup flow in the terminal.
-  if (!fs.existsSync(path.join(os.homedir(), ".9r-host-runner", "tools.json"))) {
+  if (!fs.existsSync(path.join(os.homedir(), ".aag-host-runner", "tools.json"))) {
     subtitle += "\n   🧭 First launch: open the dashboard and run Setup — it explains every switch.";
   }
 
@@ -837,7 +837,7 @@ function startServer(updatePromise) {
             process.on("SIGHUP", () => {});
 
             console.log(`\n⏳ Switching to tray mode... (icon already visible in menu bar)`);
-            console.log(`🔔 9Router is running in tray (PID: ${process.pid})`);
+            console.log(`🔔 AcpAgenter is running in tray (PID: ${process.pid})`);
             console.log(`   Server: http://${displayHost}:${port}`);
             console.log(`\n💡 You can close this terminal. Right-click tray icon to quit.\n`);
 
@@ -856,7 +856,7 @@ function startServer(updatePromise) {
           });
           bgProcess.unref();
 
-          console.log(`🔔 9Router is now running in background (PID: ${bgProcess.pid})`);
+          console.log(`🔔 AcpAgenter is now running in background (PID: ${bgProcess.pid})`);
           console.log(`   Server: http://${displayHost}:${port}`);
           console.log(`\n💡 You can close this terminal. Right-click tray icon to quit.\n`);
 
@@ -901,7 +901,7 @@ function startServer(updatePromise) {
     if (restartCount >= MAX_RESTARTS) {
       console.error(`\n⚠️  Server crashed ${MAX_RESTARTS} times. Disabling MIT and restarting...`);
       try {
-        const dbPath = path.join(os.homedir(), process.platform === "win32" ? path.join("AppData", "Roaming", "9router", "db.json") : path.join(".9router", "db.json"));
+        const dbPath = path.join(os.homedir(), process.platform === "win32" ? path.join("AppData", "Roaming", "acp-agenter", "db.json") : path.join(".acp-agenter", "db.json"));
         if (fs.existsSync(dbPath)) {
           const db = JSON.parse(fs.readFileSync(dbPath, "utf-8"));
           if (db.settings) db.settings.mitmEnabled = false;

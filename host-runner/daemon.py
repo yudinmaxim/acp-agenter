@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""9router host runner daemon.
+"""acp-agenter host runner daemon.
 
 Watches a shared `in` directory for JSON requests written by the in-container
 MCP plugin, validates them against an operator-owned whitelist, executes only
@@ -807,15 +807,15 @@ def log_future_failure(future) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="9router host command runner")
+    parser = argparse.ArgumentParser(description="acp-agenter host command runner")
     # The whitelist and the key material sit outside every container mount on
     # purpose: agents share the container with the dashboard, so anything
     # visible in there is writable by them.
-    parser.add_argument("--config", default=str(Path.home() / ".9r-host-runner" / "tools.json"))
+    parser.add_argument("--config", default=str(Path.home() / ".aag-host-runner" / "tools.json"))
     parser.add_argument("--auth", default=os.environ.get(
-        "HOST_RUNNER_AUTH_FILE", str(Path.home() / ".9r-host-runner" / "auth.json")))
-    parser.add_argument("--in", dest="in_dir", default=os.environ.get("HOST_RUNNER_IN_DIR", "/home/maxim/.9r-host-runner/in"))
-    parser.add_argument("--out", dest="out_dir", default=os.environ.get("HOST_RUNNER_OUT_DIR", "/home/maxim/.9r-host-runner/out"))
+        "HOST_RUNNER_AUTH_FILE", str(Path.home() / ".aag-host-runner" / "auth.json")))
+    parser.add_argument("--in", dest="in_dir", default=os.environ.get("HOST_RUNNER_IN_DIR", "/home/maxim/.aag-host-runner/in"))
+    parser.add_argument("--out", dest="out_dir", default=os.environ.get("HOST_RUNNER_OUT_DIR", "/home/maxim/.aag-host-runner/out"))
     args = parser.parse_args()
 
     config_path = Path(args.config).expanduser()

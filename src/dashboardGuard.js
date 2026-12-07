@@ -4,19 +4,27 @@ import { getConsistentMachineId } from "@/shared/utils/machineId";
 import { verifyDashboardAuthToken } from "@/lib/auth/dashboardSession";
 import { hasTrustedPeerHeaders } from "@/lib/auth/trustedPeer";
 
-const CLI_TOKEN_HEADER = "x-9r-cli-token";
-const CLI_TOKEN_SALT = "9r-cli-auth";
+const CLI_TOKEN_HEADER = "x-aag-cli-token";
+// Pre-rebrand spellings accepted so older CLI builds keep working.
+const LEGACY_CLI_TOKEN_HEADER = "x-9r-cli-token";
+const CLI_TOKEN_SALT = "aag-cli-auth";
+const LEGACY_CLI_TOKEN_SALT = "9r-cli-auth";
 
 let cachedCliToken = null;
+let cachedLegacyCliToken = null;
 async function getCliToken() {
   if (!cachedCliToken) cachedCliToken = await getConsistentMachineId(CLI_TOKEN_SALT);
   return cachedCliToken;
 }
+async function getLegacyCliToken() {
+  if (!cachedLegacyCliToken) cachedLegacyCliToken = await getConsistentMachineId(LEGACY_CLI_TOKEN_SALT);
+  return cachedLegacyCliToken;
+}
 
 async function hasValidCliToken(request) {
-  const token = request.headers.get(CLI_TOKEN_HEADER);
+  const token = request.headers.get(CLI_TOKEN_HEADER) ?? request.headers.get(LEGACY_CLI_TOKEN_HEADER);
   if (!token) return false;
-  return token === await getCliToken();
+  return token === await getCliToken() || token === await getLegacyCliToken();
 }
 
 // Public API paths — no auth required (LLM API has its own key auth inside handler).
@@ -113,8 +121,8 @@ function isLoopbackHostname(h) {
 // Docker publishes container ports through a bridge network, so a browser on the
 // host reaches the service with the bridge gateway as its TCP peer — never
 // 127.0.0.1 — and local-only routes would 403 for the operator. Listing those
-// gateways in NINEROUTER_TRUSTED_PEERS (comma-separated IPv4/CIDR) treats them
-// as local equivalents. This is not a spoofing hole: x-9r-real-ip is only read
+// gateways in ACPAGENTER_TRUSTED_PEERS (comma-separated IPv4/CIDR) treats them
+// as local equivalents. This is not a spoofing hole: x-aag-real-ip is only read
 // when the wrapper stamped its peer token, so the address is the unspoofable
 // socket peer, and remote callers still fail the check by IP.
 function ipv4ToNum(ip) {
@@ -132,7 +140,7 @@ function ipv4ToNum(ip) {
 
 let trustedPeersCache = { raw: null, entries: [] };
 function trustedPeerEntries() {
-  const raw = process.env.NINEROUTER_TRUSTED_PEERS || "";
+  const raw = (process.env.ACPAGENTER_TRUSTED_PEERS ?? process.env.NINEROUTER_TRUSTED_PEERS) || "";
   if (trustedPeersCache.raw !== raw) {
     const entries = raw.split(",").map((e) => e.trim()).filter(Boolean).flatMap((entry) => {
       const [addr, bits] = entry.split("/");
@@ -159,7 +167,7 @@ function isTrustedPeerAddress(ip) {
 
 function isLoopbackPeer(request) {
   if (hasTrustedPeerHeaders(request)) {
-    const peerIp = request.headers.get("x-9r-real-ip");
+    const peerIp = request.headers.get("x-aag-real-ip");
     return isLoopbackHostname(peerIp) || isTrustedPeerAddress(peerIp);
   }
   // Bare `next dev` forks its server, so the wrapper never loads and no peer address
@@ -173,7 +181,7 @@ function isLoopbackPeer(request) {
 export function isLocalRequest(request) {
   // Stamped by custom-server.js when forwarding headers exist: request came through
   // a reverse proxy, so the loopback socket is the proxy hop, not the end-user.
-  if (request.headers.get("x-9r-via-proxy")) return false;
+  if (request.headers.get("x-aag-via-proxy")) return false;
   if (!isLoopbackPeer(request)) return false;
   const origin = request.headers.get("origin");
   if (origin) {

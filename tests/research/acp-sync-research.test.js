@@ -6,7 +6,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "9r-acp-sync-"));
+process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "aag-acp-sync-"));
 
 let createAcpServer;
 let buildServer, makeOpenChild, makeChild, req, textOf, extractPrefix, extractUserText, CWD;

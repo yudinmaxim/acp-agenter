@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 
-process.env.DATA_DIR = "/tmp/9r-mcp-repo-test";
+process.env.DATA_DIR = "/tmp/aag-mcp-repo-test";
 
 const repo = await import("@/lib/db/repos/mcpServersRepo");
 const { runMigrationOnce } = await import("@/lib/db/migrate");

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Provision and inspect the host-side key material for the host-runner whitelist.
 
-The whitelist lives at ~/.9r-host-runner/tools.json — outside every container
+The whitelist lives at ~/.aag-host-runner/tools.json — outside every container
 mount, because agents share the container with the dashboard as the same uid and
 would otherwise be able to rewrite it directly. Edits from the web UI therefore
 arrive as messages that must be authenticated with a key derived from the
-dashboard password, and that key exists only in ~/.9r-host-runner/auth.json.
+dashboard password, and that key exists only in ~/.aag-host-runner/auth.json.
 
 So this script is the one step that cannot be done from the dashboard:
 
@@ -26,7 +26,7 @@ import secrets
 import sys
 from pathlib import Path
 
-RUNNER_DIR = Path.home() / ".9r-host-runner"
+RUNNER_DIR = Path.home() / ".aag-host-runner"
 DEFAULT_CONFIG = RUNNER_DIR / "tools.json"
 DEFAULT_AUTH = RUNNER_DIR / "auth.json"
 TEMPLATE_CONFIG = Path(__file__).with_name("tools.json")
@@ -135,7 +135,7 @@ def cmd_status(_args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="9router host-runner host-side control")
+    parser = argparse.ArgumentParser(description="acp-agenter host-runner host-side control")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("init", help="create the queue directories and the whitelist").set_defaults(func=cmd_init)

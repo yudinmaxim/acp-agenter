@@ -15,7 +15,7 @@ import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 
-process.env.DATA_DIR = "/tmp/9r-mcp-targets-test";
+process.env.DATA_DIR = "/tmp/aag-mcp-targets-test";
 process.env.PORT = "21999";
 
 const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }));
@@ -36,8 +36,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   const db = await getAdapter();
   db.run("DELETE FROM mcpServers");
-  delete process.env.NINEROUTER_HOST_RUNNER;
-  delete process.env.NINEROUTER_HOST_RUNNER_PLUGIN;
+  delete process.env.ACPAGENTER_HOST_RUNNER;
+  delete process.env.ACPAGENTER_HOST_RUNNER_PLUGIN;
   delete process.env.HOST_RUNNER_IN_DIR;
   delete process.env.HOST_RUNNER_OUT_DIR;
 });
@@ -151,11 +151,11 @@ describe("buildMcpProxyTargets", () => {
   });
 
   it("adds the opt-in host runner as a stdio target", async () => {
-    const pluginPath = "/tmp/9r-mcp-targets-test/host-runner-plugin.mjs";
+    const pluginPath = "/tmp/aag-mcp-targets-test/host-runner-plugin.mjs";
     fs.mkdirSync(path.dirname(pluginPath), { recursive: true });
     fs.writeFileSync(pluginPath, "");
-    process.env.NINEROUTER_HOST_RUNNER = "1";
-    process.env.NINEROUTER_HOST_RUNNER_PLUGIN = pluginPath;
+    process.env.ACPAGENTER_HOST_RUNNER = "1";
+    process.env.ACPAGENTER_HOST_RUNNER_PLUGIN = pluginPath;
     process.env.HOST_RUNNER_IN_DIR = "/queue/in";
     process.env.HOST_RUNNER_OUT_DIR = "/queue/out";
 
@@ -175,8 +175,8 @@ describe("buildMcpProxyTargets", () => {
 
   it("keeps registry entries and appends the host runner", async () => {
     await repo.createMcpServer({ name: "Jira", url: "https://jira.example/mcp" });
-    process.env.NINEROUTER_HOST_RUNNER = "true";
-    process.env.NINEROUTER_HOST_RUNNER_PLUGIN = process.execPath;
+    process.env.ACPAGENTER_HOST_RUNNER = "true";
+    process.env.ACPAGENTER_HOST_RUNNER_PLUGIN = process.execPath;
 
     const names = (await buildMcpProxyTargets()).map((t) => t.name);
     expect(names).toEqual(["Jira", "hostrunner"]);

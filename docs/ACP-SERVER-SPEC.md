@@ -1,22 +1,22 @@
-# Спецификация: ACP-серверная сторона 9router (9router как External Agent для Zed)
+# Спецификация: ACP-серверная сторона acp-agenter (acp-agenter как External Agent для Zed)
 
 Дата: 2026-10-29
-Ветка: `max` (реализация — в экспериментальном worktree `9router-max-exp`, порт 20129)
+Ветка: `max` (реализация — в экспериментальном worktree `acp-agenter-max-exp`, порт 20129)
 Статус: ПРОЕКТ, до утверждения пользователем. Код не трогаем до зелёного света.
 
 ---
 
 ## 1. Контекст и проблема
 
-Сейчас 9router умеет говорить по ACP только **как клиент**: `open-sse/executors/lib/acpBase.js`
+Сейчас acp-agenter умеет говорить по ACP только **как клиент**: `open-sse/executors/lib/acpBase.js`
 спавнит внешнего ACP-агента (`codex-acp`, `claude-acp`, `opencode` …) как stdio-процесс и ходит
-к нему по JSON-RPC. Наружу (для IDE) 9router отдаёт только **REST** (`/v1/chat/completions`,
+к нему по JSON-RPC. Наружу (для IDE) acp-agenter отдаёт только **REST** (`/v1/chat/completions`,
 `/v1/messages`).
 
 Отсюда корень всех проблем с контекстом:
 
 - REST-клиент (Zed-Model-Provider, Claude Code, любой OpenAI-совместимый) **по протоколу每次 шлёт
-  всю историю** в `messages[]`. 9router обязан либо переслать её внутреннему агенту заново, либо
+  всю историю** в `messages[]`. acp-agenter обязан либо переслать её внутреннему агенту заново, либо
   порезать.
 - `stripHistoryForContext` режет middle безусловно (`HEAD_KEEP=6`), теряя `tool_result` → модель
   «забывает» прошлые шаги.
@@ -24,7 +24,7 @@
   хрупкий ключ (хэш текста) → при пустом/коротком диалоге `conversation=""` → пул скипается →
   fresh-spawn на каждый ход → пересылка всей истории → обрезка.
 
-**Суть решения:** дать 9router вторую ипостась — **ACP-агент** (серверную). Тогда живой клиент
+**Суть решения:** дать acp-agenter вторую ипостась — **ACP-агент** (серверную). Тогда живой клиент
 (Zed External Agent) сам держит сессию и шлёт **только дельту**, история живёт на стороне
 внутреннего агента, а не пересылается текстом. Проблема контекста рассасывается на уровне
 транспорта, а не костылями.
@@ -33,8 +33,8 @@
 
 ## 2. Цели
 
-- G1. 9router спавнится Zed-ом как External Agent (`agent_servers` → stdio), отвечает на ACP v1.
-- G2. 9router маршрутизирует каждый входящий диалог во **внутренний** ACP-агент (codex-acp и др.),
+- G1. acp-agenter спавнится Zed-ом как External Agent (`agent_servers` → stdio), отвечает на ACP v1.
+- G2. acp-agenter маршрутизирует каждый входящий диалог во **внутренний** ACP-агент (codex-acp и др.),
   переиспользуя существующий клиентский слой (`acpBase`-машинерия).
 - G3. Строгая изоляция диалогов: 5 табов в одном проекте/модели не сливаются.
 - G4. Смена модели внутри провайдера — контекст сохраняется (тот же child).
@@ -44,8 +44,8 @@
 
 ## 3. Не-цели (явно)
 
-- N1. Не делаем 9router MCP-сервером и не строим server-side tool loop на первом этапе. MCP/FS/terminal/permission/IDE requests прозрачно пробрасываются между child ACP и Zed, пока protocol trace не уточнит точные формы.
-- N2. Не трогаем stable на `20128`. Exp 9router работает на `20129`; ACP WebSocket использует тот же сервер и порт.
+- N1. Не делаем acp-agenter MCP-сервером и не строим server-side tool loop на первом этапе. MCP/FS/terminal/permission/IDE requests прозрачно пробрасываются между child ACP и Zed, пока protocol trace не уточнит точные формы.
+- N2. Не трогаем stable на `20128`. Exp acp-agenter работает на `20129`; ACP WebSocket использует тот же сервер и порт.
 - N3. Не решаем вопрос ToS OpenAI/Codex здесь — он остаётся на пользователе.
 - N4. Не добавляем provider/model switching и context compression до рабочего end-to-end smoke test.
 - N5. Не строим отдельный web-UI для ACP.
@@ -54,14 +54,14 @@
 
 ## 4. Транспорт и этапы реализации
 
-Zed видит один External Agent, но stdio держит отдельный bridge. 9router не запускается как
+Zed видит один External Agent, но stdio держит отдельный bridge. acp-agenter не запускается как
 standalone ACP-процесс: он остаётся обычным сервером и добавляет WebSocket endpoint.
 
 ```json
 "agent_servers": {
-  "9router": {
+  "acp-agenter": {
     "type": "custom",
-    "command": "9router-acp-bridge",
+    "command": "acp-agenter-acp-bridge",
     "args": [],
     "env": {}
   }
@@ -71,8 +71,8 @@ standalone ACP-процесс: он остаётся обычным сервер
 Портовая схема:
 
 ```text
-20128 — stable 9router, не трогать
-20129 — exp 9router: dashboard, REST, OpenAI `/v1/*`, ACP WebSocket
+20128 — stable acp-agenter, не трогать
+20129 — exp acp-agenter: dashboard, REST, OpenAI `/v1/*`, ACP WebSocket
 ```
 
 ```text
@@ -89,8 +89,8 @@ Zed
 ```
 
 Bridge — тупой transport adapter. Он не знает provider, model, transcript, MCP policy или LSP.
-`AcpAgentServer` живёт внутри 9router runtime и использует `AcpClientCore` для child CLI.
-Второй Next instance, второй 9router process и порт `20130` не используются.
+`AcpAgentServer` живёт внутри acp-agenter runtime и использует `AcpClientCore` для child CLI.
+Второй Next instance, второй acp-agenter process и порт `20130` не используются.
 
 ### Этап 1 — рабочий маршрут
 
@@ -169,7 +169,7 @@ zedSessionId (неизменяемый, первичный ключ)
 
 ### Персистентность
 
-`acpSessionPool` — in-memory, при рестарте 9router-process всё теряется. Для `session/load` после
+`acpSessionPool` — in-memory, при рестарте acp-agenter-process всё теряется. Для `session/load` после
 рестарта нужен **диск**: `<DATA_DIR>/acp-dialogues/<zedSessionId>.json` (transcript + провайдер-кэш).
 Запись — по ходу диалога (debounced), чтение — на `session/load`.
 
@@ -183,7 +183,7 @@ zedSessionId (неизменяемый, первичный ключ)
 
 Таблица: входящий метод от Zed → действие → исходящее.
 
-| Метод (Zed → 9router) | Действие 9router | Ответ / исходящее |
+| Метод (Zed → acp-agenter) | Действие acp-agenter | Ответ / исходящее |
 |---|---|---|
 | `initialize {clientCapabilities, protocolVersion}` | сохранить caps клиента; собрать каталог моделей (все провайдеры) | `agentCapabilities: { loadSession:true, sessionCapabilities:{resume:{},close:{}}, promptCapabilities:{image:true,embeddedContext:true}, mcpCapabilities:{http:true} }`, `models`, `protocolVersion:1` |
 | `session/new {cwd, mcpServers}` | резолв provider+model (из `_meta`/настроек), спавн/переиспольз child, `session/new` к child → `childSessionId`; регистрация по `zedSessionId` | `{ sessionId: <внешний id для Zed> }` + `models/modes/configOptions` |
@@ -196,15 +196,15 @@ zedSessionId (неизменяемый, первичный ключ)
 | `session/list {cwd?}` | **обязателен для Zed «Import Threads»** (контракт external-agents): отдаём записи DialogueRegistry из `<DATA_DIR>/acp-dialogues/`, фильтруя по cwd; сессии без cwd пропускаем | `{ sessions: [...] }` |
 | `session/delete {sessionId}` | удаляем запись реестра + transcript-файл + release child (если объявляли `delete` в caps) | `{}` |
 
-**Принцип прозрачности (решено, см. §10 Q1/Q2):** 9router в ACP-серверном режиме — прозрачный
+**Принцип прозрачности (решено, см. §10 Q1/Q2):** acp-agenter в ACP-серверном режиме — прозрачный
 прокси, **сам решений не принимает**. Всё, что child-агент адресует клиенту, транслируется в Zed
 дословно (с переписыванием только `sessionId` на внешний):
 
 - `session/request_permission` от child → **проброс в Zed** как `session/request_permission`
-  от нас (9router) к Zed. Ответ Zed → обратно child. Тихое авто-решение через `acpPermissions`
+  от нас (acp-agenter) к Zed. Ответ Zed → обратно child. Тихое авто-решение через `acpPermissions`
   (как в REST-`acpBase.js:1196`) в этом режиме **не** применяется.
 - `fs/read_text_file` / `fs/write_text_file` от child → **проброс в Zed** (он держит редакторские
-  бафферы,Undo и песочницу). 9router сам файлы не читает.
+  бафферы,Undo и песочницу). acp-agenter сам файлы не читает.
 - `terminal/*` от child → **проброс в Zed** (у него отработанный терминал).
 - `elicitation/create` от child → **проброс в Zed**.
 
@@ -268,15 +268,15 @@ CLI-версию, prompt_cache_key-манипуляции) — заметнее 
 ## 10. Открытые вопросы (требуют решения пользователя до кода)
 
 - Q1. **fs/terminal-мост.** Решено: **прозрачный прокси**. Все `fs/*`/`terminal/*`/`elicitation` от
-  child-агента транслируем в Zed дословно. 9router сам файлы не читает.
-- Q2. **Permission-эlicitation.** Решено: **проброс в Zed**. 9router — прозрачный прокси, сам
+  child-агента транслируем в Zed дословно. acp-agenter сам файлы не читает.
+- Q2. **Permission-эlicitation.** Решено: **проброс в Zed**. acp-agenter — прозрачный прокси, сам
   решений не принимает.
 - Q3. **Каталог моделей.** В `initialize` отдаём ВСЕ модели всех провайдеров (как сейчас в REST
   `/v1/models`)? Тогда один ACP-агент = все провайдеры, и смена провайдера — это `set_model`.
   Подтверждаем такую семантику.
 - Q4. **Мультиплексирование child.** Разрешаем ли одному child держать несколько `zedSessionId`
   (если агент поддерживает), или всегда 1 child : 1 диалог (проще изоляция, дороже процессы)?
-- Q5. **AUTH-методы.** Решено: **считаем «уже авторизован»**. 9router управляется нами, дочерние
+- Q5. **AUTH-методы.** Решено: **считаем «уже авторизован»**. acp-agenter управляется нами, дочерние
   провайдеры авторизуются сами (через свой CLI-флоу или через наш OAuth-стек). В `initialize`
   отвечаем `authMethods: []`.
 
@@ -308,10 +308,10 @@ CLI-версию, prompt_cache_key-манипуляции) — заметнее 
 - [ ] M3: `session/resume` не реплеит историю (spec ACP).
 - [ ] M4: смена модели (set_config_option model) same-provider → контекст сохранён, токены не выросли.
 - [ ] M4: смена модели cross-provider → новый child + однократный перенос transcript.
-- [ ] M5: Zed видит 9router в External Agents, диалог работает, история не режется.
+- [ ] M5: Zed видит acp-agenter в External Agents, диалог работает, история не режется.
 - [ ] M5: «Import Threads» в Zed возвращает наши диалоги через `session/list` (по cwd).
 - [ ] M5: `fs/*`/`terminal/*`/`request_permission`/elicitation от child доходят до Zed
-      (двунаправленный проброс, ID-маппинг, без собственного решения 9router — Q1/Q2).
+      (двунаправленный проброс, ID-маппинг, без собственного решения acp-agenter — Q1/Q2).
 - [ ] M5: `initialize` отвечает `authMethods: []`, Zed не требует логина (Q5).
 
 ### Изоляция (G3) — критично
@@ -344,7 +344,7 @@ CLI-версию, prompt_cache_key-манипуляции) — заметнее 
   к child вместо `zedSessionId` — тихое слияние диалогов. Митигация: тесты раздела «Изоляция».
 - **Р2. Вынос AcpClientCore — большой рефакторинг живого REST-пути.** Риск регрессий. Митигация:
   M0 отдельным этапом, golden-тесты до/после, не смешивать с M1+.
-- **Р3. Codex-acp в exp-worktree.** `cli.js` убивает все 9router-процессы (`killAllAppProcesses`) →
+- **Р3. Codex-acp в exp-worktree.** `cli.js` убивает все acp-agenter-процессы (`killAllAppProcesses`) →
   ACP-stdio-вход нельзя запускать через `cli.js`. Только изолированный dev-вход. См. память проекта.
 - **Р4. `session/load` у child-агентов нестабилен** (не все объявляют `loadSession`). Митигация:
   наш shadow-transcript — источник истины для реплея, делегирование агенту — оптимизация.

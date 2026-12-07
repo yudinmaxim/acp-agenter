@@ -9,7 +9,7 @@
  * Auth: none (noAuth). Koda supports koda-auth or skip; we skip.
  *
  * MCP: koda supports http + sse only (no stdio). hostrunner is exposed via
- * 9router's HTTP MCP proxy when registered as a server in the DB.
+ * acp-agenter's HTTP MCP proxy when registered as a server in the DB.
  */
 export default {
   id: "koda-acp",
@@ -24,7 +24,7 @@ export default {
     textIcon: "KD",
     website: "https://koda.dev",
     notice: {
-      text: "Install `koda` (`npm i -g @kodadev/koda-cli`). Override the binary path with CLI_KODA_BIN. Koda supports http/sse MCP only — hostrunner is reachable via 9router's HTTP MCP proxy.",
+      text: "Install `koda` (`npm i -g @kodadev/koda-cli`). Override the binary path with CLI_KODA_BIN. Koda supports http/sse MCP only — hostrunner is reachable via acp-agenter's HTTP MCP proxy.",
     },
   },
   category: "free",

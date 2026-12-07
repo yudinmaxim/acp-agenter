@@ -65,7 +65,7 @@ class BridgeConfig {
 String _configPath() {
   final home = Platform.environment['HOME'];
   if (home == null || home.isEmpty) throw StateError('HOME is not set');
-  return '$home/.config/9router/acp-bridge.json';
+  return '$home/.config/acp-agenter/acp-bridge.json';
 }
 
 String? _arg(List<String> args, String name) {

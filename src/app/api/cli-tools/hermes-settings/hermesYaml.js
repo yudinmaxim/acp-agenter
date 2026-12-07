@@ -55,7 +55,7 @@ export const parseModelBlock = (yaml) => {
 export const upsertModelBlock = (yaml, newBlock) => {
   if (MODEL_BLOCK_RE.test(yaml)) return yaml.replace(MODEL_BLOCK_RE, newBlock);
   // Scalar sentinel would otherwise survive the upsert and produce a duplicate `model:` key
-  // (last-wins in most YAML loaders → the 9router block is silently ignored).
+  // (last-wins in most YAML loaders → the acp-agenter block is silently ignored).
   if (MODEL_SCALAR_RE.test(yaml)) return yaml.replace(MODEL_SCALAR_RE, newBlock);
   return yaml.length > 0 ? `${newBlock}\n${yaml}` : newBlock;
 };
@@ -126,12 +126,12 @@ export const removeEnvVar = (envText, key) => {
   return envText.replace(re, "");
 };
 
-// Detect 9router by base_url containing localhost/127.0.0.1 or matching tunnel URL
-export const has9RouterConfig = (modelCfg) => {
+// Detect acp-agenter by base_url containing localhost/127.0.0.1 or matching tunnel URL
+export const hasAcpAgenterConfig = (modelCfg) => {
   if (!modelCfg?.base_url) return false;
   return modelCfg.provider === "custom" && /localhost|127\.0\.0\.1|0\.0\.0\.0/.test(modelCfg.base_url);
 };
 
-// A block 9router wrote (provider "custom") regardless of endpoint — covers tunnel URLs,
+// A block acp-agenter wrote (provider "custom") regardless of endpoint — covers tunnel URLs,
 // so reset/bulk logic can find them even when base_url is not localhost.
 export const isCustomBlock = (cfg) => cfg?.provider === "custom";

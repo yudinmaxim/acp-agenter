@@ -33,7 +33,7 @@ async function boot() {
 }
 
 beforeEach(() => {
-  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "9router-key-access-"));
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "acp-agenter-key-access-"));
   process.env.DATA_DIR = tempDir;
 });
 

@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 TEMPLATE = Path(__file__).with_name("tools.json")
-LIVE = Path(os.environ.get("HOME", "/home/maxim")) / ".9r-host-runner" / "tools.json"
+LIVE = Path(os.environ.get("HOME", "/home/maxim")) / ".aag-host-runner" / "tools.json"
 
 
 def main() -> int:

@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 
-process.env.DATA_DIR = "/tmp/9r-config-import-test";
+process.env.DATA_DIR = "/tmp/aag-config-import-test";
 
 const { createProviderConnection } = await import("@/models");
 const { createProxyPool } = await import("@/models");

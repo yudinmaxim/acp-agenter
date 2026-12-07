@@ -10,13 +10,13 @@
 ## 1. Где всё лежит
 
 ```
-/worktree: /home/maxim/Projects/personal-projects/9router-max-exp
+/worktree: /home/maxim/Projects/personal-projects/acp-agenter-max-exp
 ветка:     acp-experiments
 HEAD:      296905f0  refactor(acp): extract AcpClientCore from acpBase for server reuse
            (= M0 закоммичен и закрыт)
 ```
 
-**НЕ коммитить / НЕ пушить без явного разрешения пользователя. НЕ трогать `stable`, порт 20128, `9router.service`.**
+**НЕ коммитить / НЕ пушить без явного разрешения пользователя. НЕ трогать `stable`, порт 20128, `acp-agenter.service`.**
 
 ## Состояние на 2026-10-31
 
@@ -36,10 +36,10 @@ HEAD:      296905f0  refactor(acp): extract AcpClientCore from acpBase for serve
 
 `open-sse/acp/transcript.js` хранит ShadowTranscript в памяти процесса.
 
-Persistence переведён с JSON-файлов на существующую SQLite DB 9router:
+Persistence переведён с JSON-файлов на существующую SQLite DB acp-agenter:
 
 ```text
-~/.9router/db/data.sqlite
+~/.acp-agenter/db/data.sqlite
 $DATA_DIR/db/data.sqlite
 ```
 
@@ -82,8 +82,8 @@ Standalone `node open-sse/acp/cli.js acp` не считать production path: �
 Новая архитектура портов:
 
 ```text
-20128 — stable 9router, не трогать
-20129 — exp 9router: dashboard, REST, OpenAI `/v1/*`, ACP WebSocket
+20128 — stable acp-agenter, не трогать
+20129 — exp acp-agenter: dashboard, REST, OpenAI `/v1/*`, ACP WebSocket
 ```
 
 `20129` — один exp-сервер и один порт для dashboard/REST/OpenAI и ACP WebSocket. ACP этап 1 использует хардкодный provider/model, чтобы сначала доказать полный маршрут. `20130` не использовать.
@@ -119,7 +119,7 @@ Bridge:
 Конфиг Linux:
 
 ```text
-~/.config/9router/acp-bridge.json
+~/.config/acp-agenter/acp-bridge.json
 ```
 
 Пример:
@@ -141,7 +141,7 @@ Dart native compile — passed
 Binary:
 
 ```text
-acp-bridge/dist/9router-acp-bridge
+acp-bridge/dist/acp-agenter-acp-bridge
 ```
 
 WebSocket endpoint встроен в exp server `20129`. Bridge smoke test прошёл через реальный `codex-acp`:
@@ -158,9 +158,9 @@ Zed подключён к native Dart bridge и работает через exp 
 
 ```text
 Zed stdio
-→ acp-bridge/dist/9router-acp-bridge
+→ acp-bridge/dist/acp-agenter-acp-bridge
 → ws://127.0.0.1:20129/api/acp/ws
-→ 9router ACP façade
+→ acp-agenter ACP façade
 → codex-acp
 ```
 
@@ -198,7 +198,7 @@ ACP_TRACE=1 PORT=20129 NODE_OPTIONS='--experimental-loader=./alias-loader.mjs' n
 
 ### Важный блокер перед routing
 
-Live ACP transport доказан, но child пока обходит обычный 9router request lifecycle.
+Live ACP transport доказан, но child пока обходит обычный acp-agenter request lifecycle.
 
 Текущая цепочка:
 
@@ -230,7 +230,7 @@ ACP session/prompt
 
 ### Prefix/KV cache план
 
-Исследование показало: 9router не может управлять или переносить KV tensors. Prefix cache остаётся на стороне Codex/upstream. Текущая живая child-сессия уже сохраняет главное условие reuse.
+Исследование показало: acp-agenter не может управлять или переносить KV tensors. Prefix cache остаётся на стороне Codex/upstream. Текущая живая child-сессия уже сохраняет главное условие reuse.
 
 Дешёвые меры, заложенные сейчас:
 
@@ -331,7 +331,7 @@ completionTokens: 0
 Рабочая директория:
 
 ```text
-/home/maxim/Projects/personal-projects/9router-max-exp
+/home/maxim/Projects/personal-projects/acp-agenter-max-exp
 ```
 
 Ветка:
@@ -345,7 +345,7 @@ acp-experiments
 ```text
 stable
 порт 20128
-9router.service
+acp-agenter.service
 ```
 
 Перед работой:
@@ -418,7 +418,7 @@ Lifecycle façade проходит fake-child проверки. Для полн�
 ### Проверка сохранности (первая команда новой сессии)
 
 ```bash
-cd /home/maxim/Projects/personal-projects/9router-max-exp
+cd /home/maxim/Projects/personal-projects/acp-agenter-max-exp
 git --no-pager status --short && git --no-pager log -n 2 --oneline
 cd tests && npx vitest run unit/acp-*.test.js --test-timeout=15000 --no-file-parallelism 2>&1 | tail -6
 # ожидаем: Test Files 13 passed, Tests 165 passed
@@ -474,7 +474,7 @@ throw отвечает `-32603` без регистрации диалога.
 Из `lib/acpCommon.js`: `agentSpawnCommand`, `resolveWorkspaceCwd`
 
 Handshake к child (порядок проверен в acpBase.js):
-1. `initialize { protocolVersion: 1, clientInfo: { name: "9router", version }, capabilities: {} }`
+1. `initialize { protocolVersion: 1, clientInfo: { name: "acp-agenter", version }, capabilities: {} }`
 2. `session/new { cwd, mcpServers: [] }` → ждём ответ → `ChildHandle`.
 
 ### Шаг 2 — stdio-вход: `open-sse/acp/cli.js` ✅
@@ -490,7 +490,7 @@ Handshake к child (порядок проверен в acpBase.js):
 ### Шаг 3 — гейт ✅ (кроме билда из-за окружения)
 
 ```bash
-cd /home/maxim/Projects/personal-projects/9router-max-exp
+cd /home/maxim/Projects/personal-projects/acp-agenter-max-exp
 node --check open-sse/acp/factory.js open-sse/acp/cli.js
 npx eslint open-sse/acp/ open-sse/executors/lib/acpBase.js
 cd tests && npx vitest run unit/acp-*.test.js --test-timeout=15000 --no-file-parallelism

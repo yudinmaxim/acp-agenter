@@ -24,7 +24,7 @@ export function applyAgentSkill(promptText, skill) {
   return [
     `[AcpAgenter skill: ${skill.id}${skill.name ? ` — ${skill.name}` : ""}]`,
     "The following is an explicitly requested skill. Follow its applicable instructions for this task.",
-    `9Router will prefix your first user-visible response with this exact line: \`${receipt}\`. Do not repeat the line yourself. Do not claim to have loaded or used the skill if the skill text below is unavailable.`,
+    `AcpAgenter will prefix your first user-visible response with this exact line: \`${receipt}\`. Do not repeat the line yourself. Do not claim to have loaded or used the skill if the skill text below is unavailable.`,
     "--- BEGIN SKILL ---",
     skill.content,
     "--- END SKILL ---",

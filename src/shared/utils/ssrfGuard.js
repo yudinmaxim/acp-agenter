@@ -202,7 +202,7 @@ export async function assertPublicUrlResolved(rawUrl) {
 //
 // `allowLocal` lifts the guard entirely. It exists for the one legitimate case:
 // a caller that has already established the target is on this machine — a
-// self-hosted MCP server inside 9router, or a request from localhost. It is
+// self-hosted MCP server inside acp-agenter, or a request from localhost. It is
 // opt-in and defaults to off, so adding it here cannot weaken any existing
 // caller: the old ad-hoc shape was `isLocalRequest(req) ? fetch : fetchPublic`,
 // which is exactly this flag decided by the caller.

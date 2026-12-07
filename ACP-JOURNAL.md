@@ -1,4 +1,4 @@
-# Журнал изменений — 9router-max (ACP-путь)
+# Журнал изменений — acp-agenter-max (ACP-путь)
 
 **Начало:** 2026-10-28
 **Текущая ветка (основная):** `stable` (c9a8f472)
@@ -52,7 +52,7 @@ const guardedBody = stripHistoryForContext(b, contextWindow);
 const port = Number(process.env.PORT) || 20128;
 ```
 
-**Проблема:** экспериментальный worktree (`9router-max-exp`) запускается на порту 20129, но если `PORT` не установлен, по умолчанию 20128. Агент получит URL на неправильный порт.
+**Проблема:** экспериментальный worktree (`acp-agenter-max-exp`) запускается на порту 20129, но если `PORT` не установлен, по умолчанию 20128. Агент получит URL на неправильный порт.
 
 **Решение:** проверить, что PORT передаётся в env при спавне агента в worktree.
 
@@ -145,7 +145,7 @@ M0 закрыт коммитом `296905f0`. M1 закоммичен `e5581fc4`.
 
 ## 2026-11-02 — Prefix/KV cache research
 
-9router cannot control or transfer provider-side KV tensors. Prefix caching remains upstream-owned. Live child reuse is compatible with prefix caching because one Codex child/thread survives across ACP prompts.
+acp-agenter cannot control or transfer provider-side KV tensors. Prefix caching remains upstream-owned. Live child reuse is compatible with prefix caching because one Codex child/thread survives across ACP prompts.
 
 Cheap invariants to preserve: no child respawn between prompts, no proxy/account/model switch inside active dialogue, no dynamic metadata injected into ACP prompts, and no interpretation of `usage_update.used/size` as token or cache usage.
 
@@ -153,7 +153,7 @@ Research plan: inspect Codex stderr/debug and native Responses usage events for 
 
 ## 2026-11-01 — ACP routing/accounting blocker
 
-Live Zed transport works, but ACP child traffic currently bypasses the normal 9router request lifecycle. `open-sse/acp/factory.js` calls `resolveSpawnPlan` with `proxyOptions: null` and spawns `codex-acp` directly. Therefore usage rows, dashboard request counters, connection/account attribution, provider/model routing, proxy resolution and normal request logging do not run for ACP turns.
+Live Zed transport works, but ACP child traffic currently bypasses the normal acp-agenter request lifecycle. `open-sse/acp/factory.js` calls `resolveSpawnPlan` with `proxyOptions: null` and spawns `codex-acp` directly. Therefore usage rows, dashboard request counters, connection/account attribution, provider/model routing, proxy resolution and normal request logging do not run for ACP turns.
 
 Do not add an ACP-only counter. Reuse the normal request lifecycle: resolve provider/model/connection, build proxy options, create usage context, spawn/reuse child with proxy environment, then finalize usage accounting after the ACP turn. ACP remains transport proof until this integration is complete.
 
@@ -161,7 +161,7 @@ Next archaeology targets: `/v1/chat/completions` handler, model/connection resol
 
 ## 2026-11-01 — live Zed smoke test
 
-Проверен полный маршрут в реальном Zed workspace `/home/maxim/Projects/personal-projects/9router-max-exp` через native Dart bridge и exp server `20129`.
+Проверен полный маршрут в реальном Zed workspace `/home/maxim/Projects/personal-projects/acp-agenter-max-exp` через native Dart bridge и exp server `20129`.
 
 Проверено:
 
@@ -195,13 +195,13 @@ Codex присылает terminal output в `_meta.terminal_output_delta`. Route
 
 ## Портовая схема и фактический поток
 
-Экспериментальный worktree запускается как полная копия 9router на `20129`; старый stable остаётся на `20128`.
+Экспериментальный worktree запускается как полная копия acp-agenter на `20129`; старый stable остаётся на `20128`.
 
 ACP listener должен использовать тот же exp-сервер и порт `20129`, что dashboard/REST/OpenAI:
 
 ```text
-20128 stable 9router
-20129 exp 9router REST/dashboard/OpenAI
+20128 stable acp-agenter
+20129 exp acp-agenter REST/dashboard/OpenAI
 20129 exp ACP WebSocket + HTTP
 ```
 

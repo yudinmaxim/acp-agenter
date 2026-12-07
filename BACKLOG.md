@@ -68,15 +68,15 @@
 
 - Status: planned (2026-11-30).
 - Цель: уйти от модели, где ACP-агенты и внешние API эмулируются как «провайдеры»
-  9Router (списки моделей, квоты, capability-флаги, имитация OpenAI-совместимых
+  AcpAgenter (списки моделей, квоты, capability-флаги, имитация OpenAI-совместимых
   эндпоинтов), и перейти к нативным ACP-провайдерам: агент запускается как
-  ACP-процесс, общается по ACP, а 9Router выступает только шлюзом/маршрутизатором
+  ACP-процесс, общается по ACP, а AcpAgenter выступает только шлюзом/маршрутизатором
   сессий, а не притворяется провайдером.
 - Почему: имитация создаёт дублирование логики (модельные каталоги, лимиты,
   ошибки, трансляция запросов), усложняет поддержку и маскирует реальные
   возможности агентов. Нативный ACP проще и честнее.
 - Шаги:
-  1. Инвентаризация: какие «провайдеры» в 9Router на самом деле ACP-агенты
+  1. Инвентаризация: какие «провайдеры» в AcpAgenter на самом деле ACP-агенты
      (codex-acp, opencode-acp, koda-acp, cursor-acp, omp-acp, devin-cli) и какие
      — реальные API-провайдеры (OpenAI, Anthropic, Google, ...).
   2. Разделение в коде: ACP-провайдеры не должны проходить через `open-sse`
@@ -90,7 +90,7 @@
   5. Миграция данных: существующие подключения ACP-агентов перенести в новый
      формат; старые записи пометить deprecated и убрать после переходного периода.
   6. Тесты: покрыть ACP-путь отдельно; не полагаться на provider-тесты.
-  7. Документация: обновить README/FORK.md, описать, что 9Router — шлюз для
+  7. Документация: обновить README/FORK.md, описать, что AcpAgenter — шлюз для
      ACP-агентов + API-провайдеров, а не эмулятор.
 - Риски: большой объём изменений, регрессии в маршрутизации; нужна поэтапная
   миграция с сохранением обратной совместимости на переходный период.
@@ -129,17 +129,17 @@
 
 - Status: planned (2026-11-30).
 - Цель: раз уж идём своим путём, собранный пакет/образ должны называться
-  по-своему, а не `9router`/`9router-app`, чтобы не путать с оригиналом и
-  избежать случайной перезаписи стоковой версией (`npm i -g 9router`).
+  по-своему, а не `acp-agenter`/`acp-agenter-app`, чтобы не путать с оригиналом и
+  избежать случайной перезаписи стоковой версией (`npm i -g acp-agenter`).
  - Выбранное имя: `AcpAgenter` (проверено: в сети/GitHub/npm не используется;
    «Agenter» существует только как отдельный Python-SDK, не конфликтует).
    Подзаголовок/описание: «Multiprovider Agent».
    UI-бренд можно оставить `9¾` или сменить на `AcpAgenter`.
 - Что переименовать:
-  - `package.json` `name` (сейчас `9router-app`);
-  - Docker image/tag (`9router-acp-ui` и базовые имена);
+  - `package.json` `name` (сейчас `acp-agenter-app`);
+  - Docker image/tag (`acp-agenter-acp-ui` и базовые имена);
   - CLI-пакет (если публикуем);
-  - npm/global-установка и скрипты синхронизации (`9router-fork-sync`);
+  - npm/global-установка и скрипты синхронизации (`acp-agenter-fork-sync`);
   - документация, compose-файлы, имена volume.
 - Важно: не ломать существующие установки — предусмотреть миграцию/алиасы
   на переходный период.
@@ -148,7 +148,7 @@
 
 - Status: in progress (2026-11-30).
 - Revisit whether Koda CLI traffic can be routed outside the VPN while keeping
-  the rest of 9Router's traffic in its current VPN network namespace.
+  the rest of AcpAgenter's traffic in its current VPN network namespace.
 - Current diagnostic clue: Koda starts and opens an ACP session, but its
   upstream request can fail with `Connection error`; this may be an egress,
   TLS, or upstream API issue rather than ACP session framing.
@@ -164,3 +164,11 @@
      koda-acp-worker без VPN + ACP remote bridge.
 - Не менять широкую VPN-маршрутизацию, пока не поняты сетевые ограничения.
 - Прокси запускается через compose, не через hostrunner (жёсткий таймаут).
+
+## От человека
+
+/home/maxim/Projects/personal-projects/acp-agenter-max-exp/adversarial-self-reasoning.md - надо доавить в наши скиллы и описать что это и зачем оно
+
+При получении данныхъ от агента для построения меню с режимами работы агента и т.д. надо ДОПОЛНЯТЬ наше меню, но не ЗАМЕНЯТЬ наше меню.
+
+Host Runner перенести как подпункт в группу MCP Servers

@@ -34,7 +34,7 @@ export default {
     website: "https://openai.com/codex",
     notice: {
       signupUrl: "https://openai.com/codex/cli/",
-      text: "Install the `codex` CLI and run `codex login`. Codex has no `acp` subcommand, so 9router drives it through an ACP adapter it installs on first use; override the binary with CLI_CODEX_ACP_BIN. The model list is discovered at call time from the CLI itself.",
+      text: "Install the `codex` CLI and run `codex login`. Codex has no `acp` subcommand, so acp-agenter drives it through an ACP adapter it installs on first use; override the binary with CLI_CODEX_ACP_BIN. The model list is discovered at call time from the CLI itself.",
     },
   },
   category: "free",

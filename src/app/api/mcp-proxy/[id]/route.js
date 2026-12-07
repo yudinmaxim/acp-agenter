@@ -5,6 +5,9 @@ import { MCP_PROXY_KEY_HEADER, isMcpProxyKeyValid } from "@/lib/mcp/proxyKey.js"
 import { MEMORY_MCP_PROXY_ID } from "@/lib/mcp/memoryTarget.js";
 import { handleMemoryMcpHttp } from "@/lib/memory/mcpHttp.js";
 
+// Pre-rebrand header spelling, still sent by agents spawned before the upgrade.
+const LEGACY_MCP_PROXY_KEY_HEADER = "x-9r-mcp-key";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -20,7 +23,7 @@ const HOP_BY_HOP = new Set([
 function outgoingHeaders(target, request) {
   const headers = {
     accept: request.headers.get("accept") || "application/json, text/event-stream",
-    "user-agent": "9router-mcp-proxy",
+    "user-agent": "acp-agenter-mcp-proxy",
   };
   // The session id belongs to the MCP server, not to us: the agent sends back
   // whatever initialize handed it, and the upstream decides whether it is live.
@@ -47,7 +50,8 @@ function forwardResponse(upstream) {
 async function handle(request, { params, method }) {
   const { id } = await params;
 
-  if (!isMcpProxyKeyValid(request.headers.get(MCP_PROXY_KEY_HEADER))) {
+  const key = request.headers.get(MCP_PROXY_KEY_HEADER) ?? request.headers.get(LEGACY_MCP_PROXY_KEY_HEADER);
+  if (!isMcpProxyKeyValid(key)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 

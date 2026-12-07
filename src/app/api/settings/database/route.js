@@ -5,8 +5,8 @@ import { applyOutboundProxyEnv } from "@/lib/network/outboundProxy";
 import { verifyDashboardPassword } from "@/lib/auth/dashboardSession";
 import { getAppVersion } from "@/lib/db/version.js";
 
-const CLI_TOKEN_HEADER = "x-9r-cli-token";
-const PASSWORD_HEADER = "x-9r-password";
+const CLI_TOKEN_HEADER = "x-aag-cli-token";
+const PASSWORD_HEADER = "x-aag-password";
 
 // CLI token requests are already trusted (local machine); skip password re-auth.
 function isCliRequest(request) {

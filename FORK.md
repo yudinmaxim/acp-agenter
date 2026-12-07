@@ -1,6 +1,6 @@
-# 9router-max — форк 9router
+# acp-agenter-max — форк acp-agenter
 
-Личная сборка [9router](https://github.com/decolua/9router) от `decolua`.
+Личная сборка [acp-agenter](https://github.com/yudinmaxim/acp-agenter) от `decolua`.
 Форк нужен для трёх вещей, которых нет в апстриме:
 
 - **ACP-провайдеры** — автономные агенты через локальные CLI: `cursor-acp` (`ca`),
@@ -37,7 +37,7 @@ fe74a7b9 feat(cursor): report plan quota for the current billing cycle
 
 ### 1. Cursor ACP — провайдер `cursor-acp` (алиас `ca`)
 
-Главное добавление. Заставляет 9router говорить с уже установленным у вас
+Главное добавление. Заставляет acp-agenter говорить с уже установленным у вас
 `cursor-agent` напрямую, по протоколу **Agent Client Protocol** (JSON-RPC 2.0
 через stdio). Апстримный вариант ходил в api2-RPC эндпоинты; в этой сборке он
 удалён вместе с провайдером `cursor`, так что ACP — единственный путь.
@@ -100,8 +100,8 @@ fe74a7b9 feat(cursor): report plan quota for the current billing cycle
 
 ```bash
 # 1. Собрать форк
-git clone git@github.com:yudinmaxim/9router-max.git
-cd 9router-max
+git clone git@github.com:yudinmaxim/acp-agenter-max.git
+cd acp-agenter-max
 git checkout max
 npm install
 npm run build
@@ -112,15 +112,15 @@ PORT=20128 npm run start
 
 Дашборд: <http://localhost:20128/dashboard>, API: `/v1`.
 
-Клиенты (omp, opencode, Zed и т.д.) уже умеют работать с 9router — правьте
-адрес `http://127.0.0.1:20128/v1` и ключ, который 9router показывает в
+Клиенты (omp, opencode, Zed и т.д.) уже умеют работать с acp-agenter — правьте
+адрес `http://127.0.0.1:20128/v1` и ключ, который acp-agenter показывает в
 дашборде.
 
 ---
 
-## Не потеряйте форк при npm i -g 9router
+## Не потеряйте форк при npm i -g acp-agenter
 
-Штатный способ установки 9router — `npm i -g 9router`. Он **перетирает
+Штатный способ установки acp-agenter — `npm i -g acp-agenter`. Он **перетирает
 собранный сервер** стоковой версией, и форк пропадает.
 
 Как это устроено: лаунчер `cli.js` берёт сервер из `path.join(__dirname, "app")`,
@@ -131,8 +131,8 @@ PORT=20128 npm run start
 Восстановление после переустановки — одним скриптом:
 
 ```bash
-9router-fork-sync            # пересобрать форк и вернуть его
-9router-fork-sync --skip-build   # если сборка уже на месте, просто вернуть
+acp-agenter-fork-sync            # пересобрать форк и вернуть его
+acp-agenter-fork-sync --skip-build   # если сборка уже на месте, просто вернуть
 ```
 
 Скрипт сам: пересоберёт форк (или возьмёт готовую сборку), сохранит штатный
@@ -144,20 +144,20 @@ PORT=20128 npm run start
 > **Устарело — скрипт больше ничего не патчит.** Патч правил
 > `app/.next/server/chunks/5330.js`, а этот чанк исчез вместе с HTTP-провайдером
 > `cursor` (api2), выпиленным в 3.7 (`86e3e70c`). патчивать стало нечего,
-> поэтому `~/.local/bin/9router-fix` переведён в режим «устаревший»: он
+> поэтому `~/.local/bin/acp-agenter-fix` переведён в режим «устаревший»: он
 > сообщает об этом и выходит с кодом 0, ничего не трогая и не перезапуская
 > сервис. Текст ниже оставлен как история; описанного там поведения больше нет.
 
 Отдельно от форка к бандлу применяется патч в
 `app/.next/server/chunks/5330.js`: курсор говорит по IDE-exec протоколу, который
-9router реализовал частично, и неизвестные варианты запроса убивали весь
+acp-agenter реализовал частично, и неизвестные варианты запроса убивали весь
 turn ошибкой `Cursor AgentService requested an unsupported IDE tool` вместо того,
 чтобы подтвердить вызов и продолжить. Этот же патч уже есть в апстриме в виде
-[#4550](https://github.com/decolua/9router/pull/4550), но в npm-релиз не вошёл,
+[#4550](https://github.com/yudinmaxim/acp-agenter/pull/4550), но в npm-релиз не вошёл,
 поэтому патчится локально:
 
 ```bash
-9router-fix
+acp-agenter-fix
 ```
 
 Он сам находит нужный чанк (и в форковой раскладке `.next/server/chunks`, и в
@@ -192,8 +192,8 @@ npx vitest run unit/cursor-acp-executor.test.js unit/cursor-usage.test.js
 
 ```bash
 git remote -v
-# origin    git@github.com:yudinmaxim/9router-max.git   ← свой форк
-# upstream  git@github.com:decolua/9router.git          ← только читать
+# origin    git@github.com:yudinmaxim/acp-agenter-max.git   ← свой форк
+# upstream  git@github.com:yudinmaxim/acp-agenter.git          ← только читать
 
 git fetch upstream
 git log upstream/master..max      # что здесь есть моего
@@ -210,5 +210,5 @@ MIT, как и в апстриме — см. [LICENSE](./LICENSE).
 
 ---
 
-Апстримовская документация по самому 9router — в [README.md](./README.md)
+Апстримовская документация по самому acp-agenter — в [README.md](./README.md)
 (не изменялась, кроме плашки-указателя наверху).

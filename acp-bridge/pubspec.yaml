@@ -1,5 +1,5 @@
 name: router_acp_bridge
-description: Minimal stdio ACP to WebSocket bridge for 9router.
+description: Minimal stdio ACP to WebSocket bridge for acp-agenter.
 environment:
   sdk: ">=3.0.0 <4.0.0"
 

@@ -9,7 +9,7 @@
 
 import { describe, it, expect, beforeEach } from "vitest";
 
-process.env.DATA_DIR = "/tmp/9r-usage-account-test";
+process.env.DATA_DIR = "/tmp/aag-usage-account-test";
 
 const {
   saveRequestUsage,

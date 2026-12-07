@@ -7,7 +7,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "9r-persist-"));
+process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "aag-persist-"));
 
 let createAcpServer, buildServer, makeOpenChild, makeChild, req, extractPrefix, CWD;
 let failCount = 0; // number of upcoming upserts that should throw

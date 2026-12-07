@@ -1,4 +1,4 @@
-// NINEROUTER_TRUSTED_PEERS: bridge gateway addresses should be treated as
+// ACPAGENTER_TRUSTED_PEERS: bridge gateway addresses should be treated as
 // local equivalents for LOCAL_ONLY_PATHS without creating a spoofing hole.
 // The peer IP is stamped by custom-server.js from the TCP socket, so it is
 // the unspoofable socket peer, not something a client can forge.
@@ -51,11 +51,11 @@ function request(pathname, headers = {}) {
   };
 }
 
-describe("trusted peer addresses (NINEROUTER_TRUSTED_PEERS)", () => {
+describe("trusted peer addresses (ACPAGENTER_TRUSTED_PEERS)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.NINEROUTER_PEER_TOKEN = PEER_TOKEN;
-    process.env.NINEROUTER_TRUSTED_PEERS = "172.20.0.1";
+    process.env.ACPAGENTER_PEER_TOKEN = PEER_TOKEN;
+    process.env.ACPAGENTER_TRUSTED_PEERS = "172.20.0.1";
     process.env.NODE_ENV = "production";
     mocks.getSettings.mockResolvedValue({ requireLogin: true });
     mocks.validateApiKey.mockResolvedValue(false);
@@ -64,27 +64,27 @@ describe("trusted peer addresses (NINEROUTER_TRUSTED_PEERS)", () => {
   });
 
   afterEach(() => {
-    delete process.env.NINEROUTER_PEER_TOKEN;
-    delete process.env.NINEROUTER_TRUSTED_PEERS;
+    delete process.env.ACPAGENTER_PEER_TOKEN;
+    delete process.env.ACPAGENTER_TRUSTED_PEERS;
   });
 
   it("allows the stamped bridge gateway on a local-only route", async () => {
     const response = await proxy(request(LOCAL_ONLY, {
       host: "127.0.0.1:20129",
-      "x-9r-real-ip": "172.20.0.1",
-      "x-9r-peer-token": PEER_TOKEN,
+      "x-aag-real-ip": "172.20.0.1",
+      "x-aag-peer-token": PEER_TOKEN,
     }));
 
     expect(response).toBe(mocks.nextResponse);
   });
 
   it("matches a peer inside a CIDR range", async () => {
-    process.env.NINEROUTER_TRUSTED_PEERS = "172.20.0.0/24";
+    process.env.ACPAGENTER_TRUSTED_PEERS = "172.20.0.0/24";
 
     const response = await proxy(request(LOCAL_ONLY, {
       host: "127.0.0.1:20129",
-      "x-9r-real-ip": "172.20.0.50",
-      "x-9r-peer-token": PEER_TOKEN,
+      "x-aag-real-ip": "172.20.0.50",
+      "x-aag-peer-token": PEER_TOKEN,
     }));
 
     expect(response).toBe(mocks.nextResponse);
@@ -93,8 +93,8 @@ describe("trusted peer addresses (NINEROUTER_TRUSTED_PEERS)", () => {
   it("refuses a peer outside the configured single address", async () => {
     const response = await proxy(request(LOCAL_ONLY, {
       host: "127.0.0.1:20129",
-      "x-9r-real-ip": "172.20.0.50",
-      "x-9r-peer-token": PEER_TOKEN,
+      "x-aag-real-ip": "172.20.0.50",
+      "x-aag-peer-token": PEER_TOKEN,
     }));
 
     expect(response.status).toBe(403);
@@ -102,12 +102,12 @@ describe("trusted peer addresses (NINEROUTER_TRUSTED_PEERS)", () => {
   });
 
   it("refuses a peer outside the configured CIDR", async () => {
-    process.env.NINEROUTER_TRUSTED_PEERS = "172.20.0.0/24";
+    process.env.ACPAGENTER_TRUSTED_PEERS = "172.20.0.0/24";
 
     const response = await proxy(request(LOCAL_ONLY, {
       host: "127.0.0.1:20129",
-      "x-9r-real-ip": "172.21.0.50",
-      "x-9r-peer-token": PEER_TOKEN,
+      "x-aag-real-ip": "172.21.0.50",
+      "x-aag-peer-token": PEER_TOKEN,
     }));
 
     expect(response.status).toBe(403);
@@ -116,19 +116,19 @@ describe("trusted peer addresses (NINEROUTER_TRUSTED_PEERS)", () => {
   it("still requires the peer token proof for a trusted address", async () => {
     const response = await proxy(request(LOCAL_ONLY, {
       host: "127.0.0.1:20129",
-      "x-9r-real-ip": "172.20.0.1",
+      "x-aag-real-ip": "172.20.0.1",
     }));
 
     expect(response.status).toBe(403);
   });
 
   it("keeps loopback working when no trusted peers are configured", async () => {
-    delete process.env.NINEROUTER_TRUSTED_PEERS;
+    delete process.env.ACPAGENTER_TRUSTED_PEERS;
 
     const response = await proxy(request(LOCAL_ONLY, {
       host: "localhost:20129",
-      "x-9r-real-ip": "127.0.0.1",
-      "x-9r-peer-token": PEER_TOKEN,
+      "x-aag-real-ip": "127.0.0.1",
+      "x-aag-peer-token": PEER_TOKEN,
     }));
 
     expect(response).toBe(mocks.nextResponse);
@@ -137,53 +137,53 @@ describe("trusted peer addresses (NINEROUTER_TRUSTED_PEERS)", () => {
   it("treats the ::ffff-mapped form of a trusted peer as local", async () => {
     const response = await proxy(request(LOCAL_ONLY, {
       host: "127.0.0.1:20129",
-      "x-9r-real-ip": "::ffff:172.20.0.1",
-      "x-9r-peer-token": PEER_TOKEN,
+      "x-aag-real-ip": "::ffff:172.20.0.1",
+      "x-aag-peer-token": PEER_TOKEN,
     }));
 
     expect(response).toBe(mocks.nextResponse);
   });
 
   it("never trusts an IPv6-only address via the IPv4 matcher", async () => {
-    process.env.NINEROUTER_TRUSTED_PEERS = "2001:db8::1";
+    process.env.ACPAGENTER_TRUSTED_PEERS = "2001:db8::1";
 
     const response = await proxy(request(LOCAL_ONLY, {
       host: "127.0.0.1:20129",
-      "x-9r-real-ip": "2001:db8::1",
-      "x-9r-peer-token": PEER_TOKEN,
+      "x-aag-real-ip": "2001:db8::1",
+      "x-aag-peer-token": PEER_TOKEN,
     }));
 
     expect(response.status).toBe(403);
   });
 
   it("ignores malformed entries but keeps valid ones", async () => {
-    process.env.NINEROUTER_TRUSTED_PEERS = "not-an-ip, 172.20.0.1/33, 999.1.1.1, 172.20.0.1";
+    process.env.ACPAGENTER_TRUSTED_PEERS = "not-an-ip, 172.20.0.1/33, 999.1.1.1, 172.20.0.1";
 
     const response = await proxy(request(LOCAL_ONLY, {
       host: "127.0.0.1:20129",
-      "x-9r-real-ip": "172.20.0.1",
-      "x-9r-peer-token": PEER_TOKEN,
+      "x-aag-real-ip": "172.20.0.1",
+      "x-aag-peer-token": PEER_TOKEN,
     }));
 
     expect(response).toBe(mocks.nextResponse);
   });
 
   it("re-reads the env after it changes (cache is keyed on the raw value)", async () => {
-    process.env.NINEROUTER_TRUSTED_PEERS = "";
+    process.env.ACPAGENTER_TRUSTED_PEERS = "";
 
     const blocked = await proxy(request(LOCAL_ONLY, {
       host: "127.0.0.1:20129",
-      "x-9r-real-ip": "172.20.0.1",
-      "x-9r-peer-token": PEER_TOKEN,
+      "x-aag-real-ip": "172.20.0.1",
+      "x-aag-peer-token": PEER_TOKEN,
     }));
     expect(blocked.status).toBe(403);
 
-    process.env.NINEROUTER_TRUSTED_PEERS = "172.20.0.1";
+    process.env.ACPAGENTER_TRUSTED_PEERS = "172.20.0.1";
 
     const allowed = await proxy(request(LOCAL_ONLY, {
       host: "127.0.0.1:20129",
-      "x-9r-real-ip": "172.20.0.1",
-      "x-9r-peer-token": PEER_TOKEN,
+      "x-aag-real-ip": "172.20.0.1",
+      "x-aag-peer-token": PEER_TOKEN,
     }));
     expect(allowed).toBe(mocks.nextResponse);
   });
@@ -193,8 +193,8 @@ describe("trusted peer addresses (NINEROUTER_TRUSTED_PEERS)", () => {
 
     const response = await proxy(request("/api/providers", {
       host: "203.0.113.9:20129",
-      "x-9r-real-ip": "203.0.113.9",
-      "x-9r-peer-token": PEER_TOKEN,
+      "x-aag-real-ip": "203.0.113.9",
+      "x-aag-peer-token": PEER_TOKEN,
     }));
 
     expect(response.status).toBe(401);

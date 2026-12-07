@@ -20,14 +20,14 @@ import {
   removeDelegationBlock,
   removeAuxRole,
   upsertEnvVar,
-  has9RouterConfig,
+  hasAcpAgenterConfig,
   isCustomBlock,
 } from "./hermesYaml.js";
 import { resolveHermesHome, listProfiles, dirExists } from "./hermesProfiles.js";
 
 const execAsync = promisify(exec);
 
-const PROVIDER_NAME = "9router";
+const PROVIDER_NAME = "acp-agenter";
 const API_KEY_ENV = "OPENAI_API_KEY";
 
 // Profile comes from ?profile= on GET (all-statuses calls GET() with no argument at all,
@@ -120,7 +120,7 @@ export async function GET(request) {
       installed: true,
       profile: { name: home.name, dir: home.dir, isDefault: home.isDefault },
       settings: { model, delegation, auxiliary },
-      has9Router: has9RouterConfig(model) || has9RouterConfig(delegation) || Object.values(auxiliary).some(has9RouterConfig),
+      hasAcpAgenter: hasAcpAgenterConfig(model) || hasAcpAgenterConfig(delegation) || Object.values(auxiliary).some(hasAcpAgenterConfig),
       configPath: home.configPath,
     });
   } catch (error) {
@@ -129,7 +129,7 @@ export async function GET(request) {
   }
 }
 
-// Endpoint + API key across every profile: refresh the 9router blocks each profile already
+// Endpoint + API key across every profile: refresh the acp-agenter blocks each profile already
 // has (models stay per-profile), and wire up profiles that have no main model yet using the
 // model chosen in this request. Profiles on another provider are reported, never rewritten.
 const applyToAllProfiles = async ({ normalizedBaseUrl, apiKey, model }) => {
@@ -266,7 +266,7 @@ export async function DELETE(request) {
       throw readError;
     }
 
-    // Only drop blocks 9router wrote (custom provider) — a model/delegation/aux block owned
+    // Only drop blocks acp-agenter wrote (custom provider) — a model/delegation/aux block owned
     // by another provider is this profile's own configuration and must survive a reset.
     const removed = { model: false, delegation: false, auxiliary: [] };
     const kept = [];

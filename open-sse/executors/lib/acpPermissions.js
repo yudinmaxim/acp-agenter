@@ -2,7 +2,7 @@
  * ACP agent permissions.
  *
  * An ACP agent blocks its turn on `session/request_permission` until the client
- * answers. 9router has nobody to prompt, so it answers from policy. Two facts,
+ * answers. acp-agenter has nobody to prompt, so it answers from policy. Two facts,
  * both established by probing `opencode acp` rather than assumed:
  *
  *   - The request itself is useless for classification. Both a read and a write

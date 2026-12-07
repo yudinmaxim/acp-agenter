@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * hostrunner — stdio MCP server exposed to ACP agents by 9router.
+ * hostrunner — stdio MCP server exposed to ACP agents by acp-agenter.
  *
  * It never executes anything itself. A tool call is written as a JSON request
  * into HOST_RUNNER_IN_DIR; the host-side daemon (host-runner/daemon.py) claims
@@ -19,8 +19,8 @@ import readline from "node:readline";
 import crypto from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const DEFAULT_IN_DIR = "/var/lib/9r-runner/in";
-const DEFAULT_OUT_DIR = "/var/lib/9r-runner/out";
+const DEFAULT_IN_DIR = "/var/lib/aag-runner/in";
+const DEFAULT_OUT_DIR = "/var/lib/aag-runner/out";
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_WAIT_MS = 3_600_000;
 const MAX_TAIL_CHARS = 64_000;
@@ -137,7 +137,7 @@ export function unwrapToolArgs(value) {
 export function normalizeToolName(name) {
   let value = String(name || "");
   const prefixes = [
-    "mcp9r__hostrunner__",
+    "aag__hostrunner__",
     "mcp__hostrunner__",
     "hostrunner__",
     "hostrunner_",

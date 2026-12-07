@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-const DB = process.env.ACP_DB || join(homenv(), ".9router", "db", "data.sqlite");
+const DB = process.env.ACP_DB || join(homenv(), ".acp-agenter", "db", "data.sqlite");
 const CODEX_SESSIONS = join(homenv(), ".codex", "sessions");
 
 function homenv() {

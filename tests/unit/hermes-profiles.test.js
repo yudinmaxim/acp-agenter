@@ -130,7 +130,7 @@ describe("hermes profile resolution", () => {
       expect(names).toEqual(["default", "coder", "research"]);
 
       const defaultEntry = profiles[0];
-      expect(defaultEntry).toMatchObject({ isDefault: true, has9Router: true, model: "anthropic/claude-sonnet-4-6", baseUrl: BASE });
+      expect(defaultEntry).toMatchObject({ isDefault: true, hasAcpAgenter: true, model: "anthropic/claude-sonnet-4-6", baseUrl: BASE });
 
       const coderEntry = profiles[1];
       expect(coderEntry).toMatchObject({
@@ -140,20 +140,20 @@ describe("hermes profile resolution", () => {
         command: "hermes -p coder",
         alias: "coder",
         model: "anthropic/claude-opus-4.7",
-        has9Router: false,
+        hasAcpAgenter: false,
       });
 
-      expect(profiles[2]).toMatchObject({ name: "research", model: null, has9Router: false });
+      expect(profiles[2]).toMatchObject({ name: "research", model: null, hasAcpAgenter: false });
     });
 
-    it("reports 9router config in a named profile", async () => {
+    it("reports acp-agenter config in a named profile", async () => {
       const coder = path.join(tmpRoot, "profiles", "coder");
       await fs.mkdir(coder, { recursive: true });
       await write(coder, "config.yaml", NINE_ROUTER_MODEL);
 
       const profiles = await listProfiles(tmpRoot);
       const coderEntry = profiles.find((p) => p.name === "coder");
-      expect(coderEntry.has9Router).toBe(true);
+      expect(coderEntry.hasAcpAgenter).toBe(true);
       expect(coderEntry.baseUrl).toBe(BASE);
     });
   });

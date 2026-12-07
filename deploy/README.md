@@ -1,6 +1,6 @@
-# Деплой 9router + ACP-агенты в VPN-контуре
+# Деплой acp-agenter + ACP-агенты в VPN-контуре
 
-Схема: один контейнер `9router-acp-ui` (дашборд + OpenAI `/v1` + ACP WebSocket
+Схема: один контейнер `acp-agenter-acp-ui` (дашборд + OpenAI `/v1` + ACP WebSocket
 `/api/acp/ws`) работает **в сетевом namespace вашего VPN-контейнера**
 (gluetun). Весь egress — и самого роутера, и всех spawned-агентов — идёт
 через VPN на сетевом уровне, без proxy-переменных. Хост остаётся чистым.
@@ -19,17 +19,17 @@
 ## Быстрый старт
 
 ```bash
-# 1. Сгенерировать compose в ~/9router-vpn (детектит агентов и бинари)
+# 1. Сгенерировать compose в ~/acp-agenter-vpn (детектит агентов и бинари)
 ./deploy/init.sh
 
 # или с явными параметрами:
 PORT=20130 AGENTS=codex-acp,opencode-acp,devin-cli \
-  PROJECTS_DIR=$HOME/Projects ./deploy/init.sh /path/to/repo ~/9router-vpn
+  PROJECTS_DIR=$HOME/Projects ./deploy/init.sh /path/to/repo ~/acp-agenter-vpn
 
 # 2. Положить свой vpn.yml рядом (сервис обязан называться gluetun)
 
 # 3. Собрать и поднять (два -f: наш сервис + ваш VPN)
-cd ~/9router-vpn
+cd ~/acp-agenter-vpn
 docker compose -f docker-compose.yml -f vpn.yml build
 docker compose -f docker-compose.yml -f vpn.yml up -d
 ```
@@ -39,7 +39,7 @@ Dashboard: `http://127.0.0.1:20130/dashboard` — пароль сгенерир�
 
 ## Что генерирует init.sh
 
-- `docker-compose.yml` — сервис `9router-acp-ui`:
+- `docker-compose.yml` — сервис `acp-agenter-acp-ui`:
   - `network_mode: "service:gluetun"` + `ports: !reset []` — netns общий
     с VPN, порты публикует сам gluetun
   - `env_file: .env` — `INITIAL_PASSWORD`, `ACP_PROVIDERS`, `ACP_MODEL_ALLOW`
@@ -50,7 +50,7 @@ Dashboard: `http://127.0.0.1:20130/dashboard` — пароль сгенерир�
 - `devin-state/` — если включён devin-cli: отдельный state-dir, чтобы
   sessions.db контейнерного devin не делить с хостовым.
   **Важно**: контейнер работает под uid `node` (1000). Если ваш uid
-  другой — `sudo chown -R 1000:1000 ~/9router-vpn/devin-state` после
+  другой — `sudo chown -R 1000:1000 ~/acp-agenter-vpn/devin-state` после
   генерации, иначе devin упадёт на создании логов/сессий.
 
 ## Агенты
@@ -75,20 +75,20 @@ mount'ы. Без него `~/.local/bin/devin` виден в контейнер�
 нет, и спавн падает с `spawn .../cli/_versions/current/bin/devin ENOENT`.
 
 ```bash
-mkdir -p ~/.local/share/devin-9router-state
+mkdir -p ~/.local/share/devin-acp-agenter-state
 
 docker compose -p vpn \
   -f docker-compose.yml \
   -f docker-compose.vpn.yml \
-  -f /home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml \
-  -f /home/maxim/Projects/personal-projects/9router-max-exp/deploy/docker-compose.devin.yml \
-  up -d 9router-acp
+  -f /home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-compose.hostrunner.yml \
+  -f /home/maxim/Projects/personal-projects/acp-agenter-max-exp/deploy/docker-compose.devin.yml \
+  up -d acp-agenter-acp
 ```
 
 ## Как это работает внутри
 
 ```
-Zed/OnlyOffice ──► 127.0.0.1:20130 ──► 9router-acp-ui ──(netns gluetun)──► tun0 ──► VPN ──► API
+Zed/OnlyOffice ──► 127.0.0.1:20130 ──► acp-agenter-acp-ui ──(netns gluetun)──► tun0 ──► VPN ──► API
                                       └─ ACP-дети (codex/opencode/devin)
                                          тот же netns → тот же VPN-путь
 ```
@@ -117,7 +117,7 @@ IP берите из DNS (`getent hosts host`) и помните: /32 привя
 
 ## Если агент не виден в контейнере
 
-1. `docker exec 9router-acp-ui sh -c 'which codex; codex --version'` —
+1. `docker exec acp-agenter-acp-ui sh -c 'which codex; codex --version'` —
    бинарь в PATH?
 2. Маунт конфига агента есть в `docker-compose.yml`?
 3. `ACP_PROVIDERS` в `.env` содержит провайдера?

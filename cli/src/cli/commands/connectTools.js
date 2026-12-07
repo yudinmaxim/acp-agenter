@@ -1,5 +1,5 @@
 /**
- * Per-tool config writers for `9router connect`. File layout and keys mirror
+ * Per-tool config writers for `acp-agenter connect`. File layout and keys mirror
  * the dashboard routes in src/app/api/cli-tools/<tool>-settings/route.js so a
  * tool configured here looks identical to one applied from the dashboard.
  *
@@ -16,6 +16,26 @@ const os = require("os");
 const home = () => os.homedir();
 const v1 = (baseUrl) => (baseUrl.endsWith("/v1") ? baseUrl : `${baseUrl}/v1`);
 const isStr = (v) => typeof v === "string" && v.length > 0;
+
+// Pre-rebrand identifiers still present in users' external tool configs:
+// provider key "9router", model prefix "9router/", droid id "custom:9router-0".
+// Readers accept both spellings; writers clean the legacy key on apply/reset.
+const PROVIDER_KEY = "acp-agenter";
+const LEGACY_PROVIDER_KEY = "9router";
+const isOurProviderKey = (k) => k === PROVIDER_KEY || k === LEGACY_PROVIDER_KEY;
+const ourProviderValue = (obj) => obj?.[PROVIDER_KEY] ?? obj?.[LEGACY_PROVIDER_KEY];
+const deleteOurProviderKeys = (obj) => {
+  if (!obj) return;
+  delete obj[PROVIDER_KEY];
+  delete obj[LEGACY_PROVIDER_KEY];
+};
+const stripOurModelPrefix = (m) => {
+  if (typeof m !== "string") return null;
+  for (const p of ["acp-agenter/", "9router/"]) if (m.startsWith(p)) return m.slice(p.length);
+  return null;
+};
+const hasOurModelPrefix = (m) => stripOurModelPrefix(m) !== null;
+const isDroidOurs = (m) => typeof m?.id === "string" && /^custom:(acp-?agenter|9router)/i.test(m.id);
 
 // Drop trailing commas (JSONC) outside string literals, so values like "a,}" survive.
 function stripTrailingCommas(text) {
@@ -39,10 +59,10 @@ function rewriteFile(file, content) {
   fs.writeFileSync(file, content, { mode: SECRET_MODE });
 }
 
-// One-time backup of the user's pre-9router file, then write.
+// One-time backup of the user's pre-acp-agenter file, then write.
 function writeFile(file, content) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const backup = `${file}.bak-9router`;
+  const backup = `${file}.bak-acp-agenter`;
   if (fs.existsSync(file) && !fs.existsSync(backup)) {
     fs.copyFileSync(file, backup);
     fs.chmodSync(backup, SECRET_MODE);
@@ -114,12 +134,12 @@ const codex = {
   name: "OpenAI Codex CLI",
   paths: () => [codexPath()],
   route: "codex-settings",
-  // GET returns raw TOML text; only trust `model` when the provider is 9router.
+  // GET returns raw TOML text; only trust `model` when the provider is acp-agenter.
   async serverModel(data) {
     if (!isStr(data?.config)) return null;
     const { parseTOML } = await toml();
     const cfg = parseTOML(data.config) || {};
-    return cfg.model_provider === "9router" && isStr(cfg.model) ? cfg.model : null;
+    return isOurProviderKey(cfg.model_provider) && isStr(cfg.model) ? cfg.model : null;
   },
   async apply({ baseUrl, apiKey, model }) {
     const { parseTOML, stringifyTOML } = await toml();
@@ -127,15 +147,16 @@ const codex = {
     let cfg = {};
     try { cfg = parseTOML(fs.readFileSync(file, "utf8")) || {}; } catch (err) { if (err.code !== "ENOENT") throw err; }
     cfg.model = model;
-    cfg.model_provider = "9router";
+    cfg.model_provider = "acp-agenter";
     cfg.model_providers = cfg.model_providers || {};
     // Custom providers ignore auth.json — key must travel as a static header.
-    cfg.model_providers["9router"] = {
-      name: "9Router",
+    cfg.model_providers["acp-agenter"] = {
+      name: "AcpAgenter",
       base_url: v1(baseUrl),
       wire_api: "responses",
       http_headers: { Authorization: `Bearer ${apiKey}` },
     };
+    delete cfg.model_providers["9router"];
     cfg.agents = cfg.agents || {};
     delete cfg.agents.subagent;
     cfg.agents.default_subagent_model = model;
@@ -151,7 +172,7 @@ const codex = {
       if (err.code === "ENOENT") return {};
       throw new Error(`Cannot parse ${codexPath()}: ${err.message}`);
     }
-    const p = cfg.model_providers?.["9router"];
+    const p = ourProviderValue(cfg.model_providers);
     const auth = p?.http_headers?.Authorization;
     return {
       baseUrl: p?.base_url,
@@ -160,8 +181,8 @@ const codex = {
         ...(isStr(cfg.model) ? { main: cfg.model } : {}),
         ...(isStr(cfg.agents?.default_subagent_model) ? { subagent: cfg.agents.default_subagent_model } : {}),
       },
-      // Codex only routes through 9router when this provider is the active one.
-      active: cfg.model_provider === "9router",
+      // Codex only routes through acp-agenter when this provider is the active one.
+      active: isOurProviderKey(cfg.model_provider),
     };
   },
   async reset() {
@@ -169,8 +190,8 @@ const codex = {
     const file = codexPath();
     let cfg;
     try { cfg = parseTOML(fs.readFileSync(file, "utf8")) || {}; } catch (err) { if (err.code === "ENOENT") return []; throw err; }
-    if (cfg.model_provider === "9router") { delete cfg.model; delete cfg.model_provider; }
-    if (cfg.model_providers) delete cfg.model_providers["9router"];
+    if (isOurProviderKey(cfg.model_provider)) { delete cfg.model; delete cfg.model_provider; }
+    if (cfg.model_providers) deleteOurProviderKeys(cfg.model_providers);
     if (cfg.agents) { delete cfg.agents.default_subagent_model; delete cfg.agents.subagent; }
     for (const k of ["model_providers", "agents"]) {
       if (cfg[k] && Object.keys(cfg[k]).length === 0) delete cfg[k];
@@ -190,44 +211,46 @@ const opencode = {
   route: "opencode-settings",
   serverModel(data) {
     const m = data?.config?.model;
-    return isStr(m) && m.startsWith("9router/") ? m.slice("9router/".length) : null;
+    const stripped = stripOurModelPrefix(m);
+    return stripped !== null && stripped.length ? stripped : null;
   },
   async apply({ baseUrl, apiKey, model }) {
     const file = opencodePath();
     const cfg = readJson(file) || {};
     cfg.provider = cfg.provider || {};
-    const p = cfg.provider["9router"] || { npm: "@ai-sdk/openai-compatible", options: {}, models: {} };
+    const p = ourProviderValue(cfg.provider) || { npm: "@ai-sdk/openai-compatible", options: {}, models: {} };
     p.options = { ...p.options, baseURL: v1(baseUrl), apiKey };
     p.models = p.models || {};
     p.models[model] = { name: model, modalities: { input: ["text", "image"], output: ["text"] } };
-    cfg.provider["9router"] = p;
-    cfg.model = `9router/${model}`;
+    cfg.provider["acp-agenter"] = p;
+    delete cfg.provider["9router"];
+    cfg.model = `acp-agenter/${model}`;
     cfg.agent = cfg.agent || {};
     cfg.agent.explorer = {
       description: "Fast explorer subagent for codebase exploration",
       mode: "subagent",
-      model: `9router/${model}`,
+      model: `acp-agenter/${model}`,
     };
     writeJson(file, cfg);
     return [file];
   },
   async show() {
     const cfg = readJson(opencodePath()) || {};
-    const p = cfg.provider?.["9router"];
+    const p = ourProviderValue(cfg.provider);
     const models = {};
     if (isStr(cfg.model)) models.main = cfg.model;
     if (isStr(cfg.agent?.explorer?.model)) models.explorer = cfg.agent.explorer.model;
     const listed = Object.keys(p?.models || {});
     if (listed.length) models.available = listed.join(", ");
-    return { baseUrl: p?.options?.baseURL, apiKey: p?.options?.apiKey, models, active: !!cfg.model?.startsWith("9router/") };
+    return { baseUrl: p?.options?.baseURL, apiKey: p?.options?.apiKey, models, active: hasOurModelPrefix(cfg.model) };
   },
   async reset() {
     const file = opencodePath();
     const cfg = readJson(file);
     if (!cfg) return [];
-    if (cfg.provider) delete cfg.provider["9router"];
-    if (cfg.model?.startsWith("9router/")) delete cfg.model;
-    if (cfg.agent?.explorer?.model?.startsWith("9router/")) {
+    if (cfg.provider) deleteOurProviderKeys(cfg.provider);
+    if (hasOurModelPrefix(cfg.model)) delete cfg.model;
+    if (hasOurModelPrefix(cfg.agent?.explorer?.model)) {
       delete cfg.agent.explorer;
       if (Object.keys(cfg.agent).length === 0) delete cfg.agent;
     }
@@ -238,7 +261,6 @@ const opencode = {
 
 // ── Factory Droid ───────────────────────────────────────────────────────────
 const droidPath = () => path.join(home(), ".factory", "settings.json");
-const isDroid9r = (m) => m.id?.startsWith("custom:9Router");
 
 const droid = {
   id: "droid",
@@ -246,17 +268,17 @@ const droid = {
   paths: () => [droidPath()],
   route: "droid-settings",
   serverModel(data) {
-    const m = (data?.settings?.customModels || []).find(isDroid9r)?.model;
+    const m = (data?.settings?.customModels || []).find(isDroidOurs)?.model;
     return isStr(m) ? m : null;
   },
   async apply({ baseUrl, apiKey, model }) {
     const file = droidPath();
     const cfg = readJson(file) || {};
-    const others = (cfg.customModels || []).filter((m) => !isDroid9r(m));
+    const others = (cfg.customModels || []).filter((m) => !isDroidOurs(m));
     cfg.customModels = [
       {
         model,
-        id: "custom:9Router-0",
+        id: "custom:AcpAgenter-0",
         index: 0,
         baseUrl: v1(baseUrl),
         apiKey,
@@ -272,7 +294,7 @@ const droid = {
     return [file];
   },
   async show() {
-    const ours = (readJson(droidPath())?.customModels || []).filter(isDroid9r);
+    const ours = (readJson(droidPath())?.customModels || []).filter(isDroidOurs);
     return {
       baseUrl: ours[0]?.baseUrl,
       apiKey: ours[0]?.apiKey,
@@ -284,7 +306,7 @@ const droid = {
     const cfg = readJson(file);
     if (!cfg) return [];
     if (cfg.customModels) {
-      cfg.customModels = cfg.customModels.filter((m) => !isDroid9r(m));
+      cfg.customModels = cfg.customModels.filter((m) => !isDroidOurs(m));
       if (cfg.customModels.length === 0) delete cfg.customModels;
     }
     rewriteFile(file, JSON.stringify(cfg, null, 2));
@@ -301,32 +323,34 @@ const crush = {
   paths: () => [crushPath()],
   route: "crush-settings",
   serverModel(data) {
-    const m = data?.config?.providers?.["9router"]?.models?.[0]?.id;
+    const p = ourProviderValue(data?.config?.providers);
+    const m = p?.models?.[0]?.id;
     return isStr(m) ? m : null;
   },
   async apply({ baseUrl, apiKey, model }) {
     const file = crushPath();
     const cfg = readJson(file) || {};
     cfg.providers = cfg.providers || {};
-    cfg.providers["9router"] = {
+    cfg.providers["acp-agenter"] = {
       type: "openai-compat",
       base_url: v1(baseUrl),
       api_key: apiKey,
       models: [{ id: model, name: model, context_window: 128000 }],
     };
+    delete cfg.providers["9router"];
     writeJson(file, cfg);
     return [file];
   },
   async show() {
-    const p = readJson(crushPath())?.providers?.["9router"];
+    const p = ourProviderValue(readJson(crushPath())?.providers);
     const ids = (p?.models || []).map((m) => m.id).filter(isStr);
     return { baseUrl: p?.base_url, apiKey: p?.api_key, models: ids.length ? { main: ids[0] } : {} };
   },
   async reset() {
     const file = crushPath();
     const cfg = readJson(file);
-    if (!cfg?.providers?.["9router"]) return [];
-    delete cfg.providers["9router"];
+    if (!cfg?.providers || !ourProviderValue(cfg.providers)) return [];
+    deleteOurProviderKeys(cfg.providers);
     if (Object.keys(cfg.providers).length === 0) delete cfg.providers;
     rewriteFile(file, JSON.stringify(cfg, null, 2));
     return [file];
@@ -358,7 +382,7 @@ const kilo = {
     const auth = readJson(file);
     if (!auth) return [];
     delete auth["openai-compatible"];
-    delete auth["9router"];
+    deleteOurProviderKeys(auth);
     rewriteFile(file, JSON.stringify(auth, null, 2));
     return [file];
   },
@@ -439,7 +463,8 @@ const pi = {
   paths: () => [piPath()],
   route: "pi-settings",
   serverModel(data) {
-    const m = data?.config?.providers?.["9router"]?.models?.[0];
+    const p = ourProviderValue(data?.config?.providers);
+    const m = p?.models?.[0];
     const id = typeof m === "string" ? m : m?.id;
     return isStr(id) ? id : null;
   },
@@ -447,18 +472,19 @@ const pi = {
     const file = piPath();
     const cfg = readJson(file) || {};
     cfg.providers = cfg.providers || {};
-    cfg.providers["9router"] = {
-      ...(cfg.providers["9router"] || {}),
+    cfg.providers["acp-agenter"] = {
+      ...(ourProviderValue(cfg.providers) || {}),
       baseUrl: v1(baseUrl),
       apiKey,
       api: "openai-completions",
       models: [{ id: model, name: model, contextWindow: 128000, maxTokens: 16384 }],
     };
+    delete cfg.providers["9router"];
     writeJson(file, cfg);
     return [file];
   },
   async show() {
-    const p = readJson(piPath())?.providers?.["9router"];
+    const p = ourProviderValue(readJson(piPath())?.providers);
     const ids = (p?.models || []).map((m) => (typeof m === "string" ? m : m?.id)).filter(isStr);
     return {
       baseUrl: p?.baseUrl,
@@ -469,8 +495,8 @@ const pi = {
   async reset() {
     const file = piPath();
     const cfg = readJson(file);
-    if (!cfg?.providers?.["9router"]) return [];
-    delete cfg.providers["9router"];
+    if (!cfg?.providers || !ourProviderValue(cfg.providers)) return [];
+    deleteOurProviderKeys(cfg.providers);
     if (Object.keys(cfg.providers).length === 0) delete cfg.providers;
     rewriteFile(file, JSON.stringify(cfg, null, 2));
     return [file];
@@ -504,7 +530,7 @@ const omp = {
     const file = ompPath();
     const cfg = (await readYaml(file)) || {};
     cfg.providers = cfg.providers || {};
-    cfg.providers["9router"] = {
+    cfg.providers["acp-agenter"] = {
       baseUrl: v1(baseUrl),
       apiKey,
       api: "openai-completions",
@@ -512,11 +538,12 @@ const omp = {
       disableStrictTools: true,
       discovery: { type: "proxy" },
     };
+    delete cfg.providers["9router"];
     writeFile(file, stringifyYAML(cfg));
     return [file];
   },
   async show() {
-    const p = (await readYaml(ompPath()))?.providers?.["9router"];
+    const p = ourProviderValue((await readYaml(ompPath()))?.providers);
     return {
       baseUrl: p?.baseUrl,
       apiKey: p?.apiKey,
@@ -527,8 +554,8 @@ const omp = {
     const { stringifyYAML } = await toml();
     const file = ompPath();
     const cfg = await readYaml(file);
-    if (!cfg?.providers?.["9router"]) return [];
-    delete cfg.providers["9router"];
+    if (!cfg?.providers || !ourProviderValue(cfg.providers)) return [];
+    deleteOurProviderKeys(cfg.providers);
     if (Object.keys(cfg.providers).length === 0) delete cfg.providers;
     rewriteFile(file, Object.keys(cfg).length ? stringifyYAML(cfg) : "");
     return [file];

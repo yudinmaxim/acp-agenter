@@ -4,7 +4,7 @@
 // The loop exists because a model cannot reach an MCP server on its own. The
 // router owns the credentials (they are sealed in its database), so the router
 // has to declare the tools, run the call and hand the result back — the client
-// never sees an `mcp9r__*` call.
+// never sees an `aag__*` call.
 //
 // Streaming is out of scope for this stage, deliberately: a call can only be
 // answered before the response starts, and this path is the non-streaming one.

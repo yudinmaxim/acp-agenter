@@ -47,7 +47,7 @@ RUN if command -v apk >/dev/null && [ "$ALPINE_MIRROR" != "dl-cdn.alpinelinux.or
       sed -i "s|dl-cdn.alpinelinux.org|${ALPINE_MIRROR}|g" /etc/apk/repositories; \
     fi
 
-LABEL org.opencontainers.image.title="9router" \
+LABEL org.opencontainers.image.title="acp-agenter" \
       org.opencontainers.image.version="${APP_VERSION}"
 
 ENV NODE_ENV=production
@@ -96,7 +96,7 @@ RUN mkdir -p /app/data && chown -R node:node /app && \
   # Docker auto-creates missing bind-mount parents as root-owned; opencode
   # needs its state dirs writable (log, db) by the node user at first launch.
   mkdir -p /home/node/.local/share/opencode /home/node/.local/state/opencode /home/node/.config/opencode && chown -R node:node /home/node && \
-  ln -sf /app/data-home /root/.9router 2>/dev/null || true
+  ln -sf /app/data-home /root/.acp-agenter 2>/dev/null || true
 
 # Avoid a full distribution upgrade in the runtime image. It makes builds less
 # reproducible and is unrelated to installing the runtime entrypoint helper.

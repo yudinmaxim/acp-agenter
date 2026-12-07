@@ -164,7 +164,7 @@ export class DevinCliExecutor extends BaseExecutor {
       : null;
     const clientToolsMcp = buildClientToolsMcp(clientTools, clientToolResults, {
       prefix: DEVIN_CLIENT_TOOL_PREFIX,
-      scriptFile: "9router-devin-client-tools.mjs",
+      scriptFile: "acp-agenter-devin-client-tools.mjs",
       sink: clientToolSink || "",
       // devin's config.json takes env as an object; the ACP stdio variant
       // cursor/opencode validate against wants an array of {name, value}.
@@ -228,7 +228,7 @@ export class DevinCliExecutor extends BaseExecutor {
         // Leaving the agent in its own default mode means it asks before running
         // shell/exec tools, and this executor answers those requests below. That
         // is strictly safer than blanket authority: the grant is routed through
-        // 9router, so it is logged and attributable instead of invisible. Using
+        // acp-agenter, so it is logged and attributable instead of invisible. Using
         // bypass did not change what was approved — the handler below approves
         // every request either way.
         if (mcpConfigDir) env.XDG_CONFIG_HOME = mcpConfigDir;
@@ -238,7 +238,7 @@ export class DevinCliExecutor extends BaseExecutor {
         // (fs/shell/search) so the model can actually perform tasks. Override to
         // `summarizer` (no tools, text-only) via CLI_DEVIN_AGENT_TYPE for a safer,
         // tool-less mode. WARNING: the default agent can run shell commands and
-        // modify the filesystem on the host running 9router — only expose locally.
+        // modify the filesystem on the host running acp-agenter — only expose locally.
         const agentType = process.env.CLI_DEVIN_AGENT_TYPE?.trim();
         const acpArgs = ["acp"];
         if (agentType) acpArgs.push("--agent-type", agentType);
@@ -525,7 +525,7 @@ export class DevinCliExecutor extends BaseExecutor {
                 console.warn(
                   `[devin-cli] approving ${String(allow.kind || "unspecified")} ` +
                   `permission for tool ${String(msg.params?.toolCallId || "?")} ` +
-                  "(no operator to prompt — 9router runs this provider headless)"
+                  "(no operator to prompt — acp-agenter runs this provider headless)"
                 );
                 child.stdin.write(
                   JSON.stringify({

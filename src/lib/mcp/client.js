@@ -74,7 +74,7 @@ function baseHeaders(extra) {
  * callers probing many servers don't need try/catch per server.
  *
  * `allowLocal` is only ever set by callers that have already established the
- * target is the operator's own machine (self-hosted MCP inside 9router); a
+ * target is the operator's own machine (self-hosted MCP inside acp-agenter); a
  * remote caller must not be able to reach it.
  */
 async function rpc(url, { id, method, params, headers, sessionId, timeoutMs = DEFAULT_TIMEOUT_MS, allowLocal = false, expectResponse = true }) {

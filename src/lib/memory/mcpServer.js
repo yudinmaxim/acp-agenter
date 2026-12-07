@@ -1,4 +1,4 @@
-// 9router-memory — built-in MCP server exposing projectMemory to ACP agents.
+// acp-agenter-memory — built-in MCP server exposing projectMemory to ACP agents.
 //
 // Transport: streamable HTTP, JSON responses only (no SSE). The endpoint is
 // reached through /api/mcp-proxy/memory, which already enforces the shared
@@ -12,7 +12,7 @@
 
 import { searchMemory, addMemory, digestMemory } from "../db/repos/projectMemoryRepo.js";
 
-export const MEMORY_MCP_SERVER_NAME = "9router-memory";
+export const MEMORY_MCP_SERVER_NAME = "acp-agenter-memory";
 export const MEMORY_MCP_PROTOCOL_VERSION = "2025-06-18";
 
 const MAX_RESULT_CHARS = 8000;

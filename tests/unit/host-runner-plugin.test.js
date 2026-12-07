@@ -19,7 +19,7 @@ let root;
 let env;
 
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), "9r-hostrunner-"));
+  root = fs.mkdtempSync(path.join(os.tmpdir(), "aag-hostrunner-"));
   fs.mkdirSync(path.join(root, "in"), { recursive: true });
   fs.mkdirSync(path.join(root, "out"), { recursive: true });
   env = {
@@ -38,7 +38,7 @@ describe("hostrunner MCP protocol", () => {
     expect(normalizeToolName("hostrunner_run")).toBe("hostrunner_run");
     expect(normalizeToolName("run")).toBe("hostrunner_run");
     expect(normalizeToolName("mcp__hostrunner__status")).toBe("hostrunner_status");
-    expect(normalizeToolName("mcp9r__hostrunner__tail")).toBe("hostrunner_tail");
+    expect(normalizeToolName("aag__hostrunner__tail")).toBe("hostrunner_tail");
     expect(normalizeToolName("nope")).toBeNull();
   });
 

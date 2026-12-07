@@ -18,7 +18,7 @@
   "defaultTimeoutMs": 900000,
   "maxTimeoutMs": 3600000,
   "pollMs": 250,
-  "auditFile": "/home/maxim/.9r-host-runner/audit.jsonl",
+  "auditFile": "/home/maxim/.aag-host-runner/audit.jsonl",
   "tools": {
     "e2e_playwright": {
       "description": "Playwright E2E tests on the host (real Chrome/Xvfb if needed)",
@@ -70,7 +70,7 @@
       "maxTimeoutMs": 1800000,
       "env": {
         "E2E_HOST_GATEWAY": "172.20.0.1",
-        "PLAYWRIGHT_BROWSERS_PATH": "/var/lib/docker/volumes/9router-acp-data/_data/ms-playwright"
+        "PLAYWRIGHT_BROWSERS_PATH": "/var/lib/docker/volumes/acp-agenter-acp-data/_data/ms-playwright"
       }
     },
     "e2e_stack_up": {
@@ -107,26 +107,26 @@
       "timeoutMs": 60000
     },
     "docker_compose_ps": {
-      "description": "Show the VPN 9router compose stack status",
+      "description": "Show the VPN acp-agenter compose stack status",
       "argv": [
         "docker-compose", "-p", "vpn",
         "-f", "/home/maxim/vpn/docker-compose.yml",
         "-f", "/home/maxim/vpn/docker-compose.vpn.yml",
-        "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml",
-        "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.koda-proxy.yml",
+        "-f", "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-compose.hostrunner.yml",
+        "-f", "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-compose.koda-proxy.yml",
         "ps"
       ],
       "allowArgs": false,
       "timeoutMs": 60000
     },
     "docker_compose_build": {
-      "description": "Rebuild a service of the VPN 9router compose stack (service name as the only argument)",
+      "description": "Rebuild a service of the VPN acp-agenter compose stack (service name as the only argument)",
       "argv": [
         "docker-compose", "-p", "vpn",
         "-f", "/home/maxim/vpn/docker-compose.yml",
         "-f", "/home/maxim/vpn/docker-compose.vpn.yml",
-        "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml",
-        "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.koda-proxy.yml",
+        "-f", "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-compose.hostrunner.yml",
+        "-f", "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-compose.koda-proxy.yml",
         "build"
       ],
       "argPattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
@@ -134,35 +134,35 @@
       "maxTimeoutMs": 3600000
     },
     "docker_compose_up": {
-      "description": "Recreate a service of the VPN 9router compose stack (service name as the only argument)",
+      "description": "Recreate a service of the VPN acp-agenter compose stack (service name as the only argument)",
       "argv": [
         "docker-compose", "-p", "vpn",
         "-f", "/home/maxim/vpn/docker-compose.yml",
         "-f", "/home/maxim/vpn/docker-compose.vpn.yml",
-        "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml",
-        "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.koda-proxy.yml",
+        "-f", "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-compose.hostrunner.yml",
+        "-f", "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-compose.koda-proxy.yml",
         "up", "-d"
       ],
       "argPattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
       "timeoutMs": 600000
     },
     "docker_compose_restart": {
-      "description": "Restart a service of the VPN 9router compose stack (service name as the only argument)",
+      "description": "Restart a service of the VPN acp-agenter compose stack (service name as the only argument)",
       "argv": [
         "docker-compose", "-p", "vpn",
         "-f", "/home/maxim/vpn/docker-compose.yml",
         "-f", "/home/maxim/vpn/docker-compose.vpn.yml",
-        "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml",
-        "-f", "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.koda-proxy.yml",
+        "-f", "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-compose.hostrunner.yml",
+        "-f", "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-compose.koda-proxy.yml",
         "restart"
       ],
       "argPattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
       "timeoutMs": 300000
     },
     "docker_exec_read": {
-      "description": "Read-only docker exec into the 9router or koda-proxy container (printenv, ls, cat, grep, head, tail, stat, find)",
+      "description": "Read-only docker exec into the acp-agenter or koda-proxy container (printenv, ls, cat, grep, head, tail, stat, find)",
       "argv": [
-        "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-exec-read.sh"
+        "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-exec-read.sh"
       ],
       "argPattern": "^[A-Za-z0-9_./:=@ -]+$",
       "timeoutMs": 60000
@@ -170,7 +170,7 @@
     "docker_artisan_core": {
       "description": "Run an allowlisted Laravel Artisan command inside the science-to-regions `core` container on the host (migrate, migrate:status, db:seed, route:list, about, --version)",
       "argv": [
-        "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-artisan-core.sh"
+        "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-artisan-core.sh"
       ],
       "argPattern": "^[A-Za-z0-9_:./=@-]+$",
       "timeoutMs": 600000,

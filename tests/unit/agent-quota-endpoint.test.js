@@ -9,7 +9,7 @@
 
 import { describe, it, expect, beforeEach } from "vitest";
 
-process.env.DATA_DIR = "/tmp/9r-agent-quota-test";
+process.env.DATA_DIR = "/tmp/aag-agent-quota-test";
 
 vi.mock("next/server", () => ({ NextResponse: { json: (b, i) => Response.json(b, i) } }));
 

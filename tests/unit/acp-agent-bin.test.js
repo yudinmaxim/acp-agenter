@@ -14,7 +14,7 @@ const { resolveAgentBin } = await import("open-sse/executors/lib/acpBase.js");
 
 // Unique per run: never matches a real binary, so the hardcoded fallback
 // candidates (/opt/homebrew/bin, /usr/local/bin, ...) cannot interfere.
-const EXE = "definitely-not-installed-9router-test";
+const EXE = "definitely-not-installed-acp-agenter-test";
 
 let tmp;
 

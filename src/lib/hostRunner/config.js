@@ -2,7 +2,7 @@
  * Reading and editing the host-runner whitelist from inside the container.
  *
  * The whitelist itself is NOT reachable from here. It lives on the host at
- * `~/.9r-host-runner/tools.json`, outside every bind mount, because agents run
+ * `~/.aag-host-runner/tools.json`, outside every bind mount, because agents run
  * in this very container as the same uid as the API — anything this process can
  * write, an agent can write too. So the file is protected by being invisible,
  * and the only way to change it is a message the host daemon accepts.
@@ -10,7 +10,7 @@
  * That message must be distinguishable from one an agent forges, and uid/paths
  * cannot distinguish them. It is distinguished by a MAC under a key derived
  * from the dashboard password with PBKDF2; the key itself exists only on the
- * host (`~/.9r-host-runner/auth.json`). The password typed here never leaves
+ * host (`~/.aag-host-runner/auth.json`). The password typed here never leaves
  * the request, and the derived key never leaves this function.
  *
  * Read path: the daemon publishes `<out>/config.snapshot.json`, and `out` is
@@ -28,8 +28,8 @@ export const CONFIG_MESSAGE_SUFFIX = ".config.json";
 /** Must match PBKDF2_ITERATIONS in host-runner/daemon.py exactly. */
 export const PBKDF2_ITERATIONS = 600_000;
 
-const DEFAULT_IN_DIR = "/var/lib/9r-runner/in";
-const DEFAULT_OUT_DIR = "/var/lib/9r-runner/out";
+const DEFAULT_IN_DIR = "/var/lib/aag-runner/in";
+const DEFAULT_OUT_DIR = "/var/lib/aag-runner/out";
 const MAX_CONFIG_TEXT_BYTES = 4_000_000;
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 

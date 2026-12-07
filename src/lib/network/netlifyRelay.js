@@ -191,7 +191,7 @@ export function buildRelayUrl(siteUrl) {
 export function netlifyHeaders(token) {
   return {
     Authorization: `Bearer ${token}`,
-    "User-Agent": "9Router",
+    "User-Agent": "AcpAgenter",
   };
 }
 

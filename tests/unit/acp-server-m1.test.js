@@ -1,7 +1,7 @@
-// M1 gate for the ACP server façade (spec §11): 9router answers `initialize`
+// M1 gate for the ACP server façade (spec §11): acp-agenter answers `initialize`
 // and `session/new` over newline-delimited JSON-RPC. Zed is not connected yet,
 // so the external contract is pinned against an injected fake child — the
-// golden transcript of frames 9router sends back is the acceptance artifact.
+// golden transcript of frames acp-agenter sends back is the acceptance artifact.
 //
 // The child factory is injected, so nothing here touches a real binary:
 // `openChild` is a recording stub, and the assertions are exactly the frames
@@ -114,7 +114,7 @@ describe("ACP server M1 — session/new", () => {
     expect(seen[0].cwd).toBe(CWD);
     // Client-supplied servers pass through; the built-in project-memory MCP
     // server is appended after them (deduped by name).
-    expect(seen[0].mcpServers.map((s) => s.name)).toEqual(["x", "9router-memory"]);
+    expect(seen[0].mcpServers.map((s) => s.name)).toEqual(["x", "acp-agenter-memory"]);
 
     const res = out[1].result;
     expect(out[1].id).toBe(2);
@@ -333,9 +333,9 @@ describe("ACP server M1 — transport hygiene", () => {
     await init(a.server);
     expect(a.out[0].result.agentInfo).toBeUndefined();
 
-    const b = harness({ clientInfo: { name: "9router", version: "0.5.99" } });
+    const b = harness({ clientInfo: { name: "acp-agenter", version: "0.5.99" } });
     await init(b.server);
-    expect(b.out[0].result.agentInfo).toEqual({ name: "9router", version: "0.5.99" });
+    expect(b.out[0].result.agentInfo).toEqual({ name: "acp-agenter", version: "0.5.99" });
   });
 });
 

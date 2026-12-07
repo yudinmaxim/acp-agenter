@@ -214,10 +214,10 @@ describe("ACP client-tool bridge: registration", () => {
     expect(fs.existsSync(bridge.args[0])).toBe(true);
     expect(bridge.env).toEqual([
       { name: "ACP_CLIENT_TOOLS", value: expect.any(String) },
-      { name: "ACP_CLIENT_TOOLS_SINK", value: expect.stringContaining("9router-acp-tools-") },
+      { name: "ACP_CLIENT_TOOLS_SINK", value: expect.stringContaining("acp-agenter-acp-tools-") },
       // The sink's sibling: a pooled bridge keeps both paths from its spawn-time
       // env, and the file is the channel its executor still rewrites per turn.
-      { name: "ACP_CLIENT_TOOL_RESULTS_FILE", value: expect.stringContaining("9router-acp-tools-") },
+      { name: "ACP_CLIENT_TOOL_RESULTS_FILE", value: expect.stringContaining("acp-agenter-acp-tools-") },
     ]);
     // Same directory — one state dir per session, removed as a unit.
     const sink = envObj(bridge.env).ACP_CLIENT_TOOLS_SINK;

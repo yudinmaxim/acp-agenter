@@ -10,7 +10,7 @@ container=${1:-}
 shift || true
 
 case "$container" in
-  9router-acp-ui|koda-proxy) ;;
+  acp-agenter-acp-ui|koda-proxy) ;;
   *) echo "docker-exec-read: container '$container' is not allowed" >&2; exit 2 ;;
 esac
 

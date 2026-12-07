@@ -23,7 +23,7 @@ let tempDir;
 beforeAll(async () => {
   // An isolated copy, never the only data there is: this test writes counters,
   // and a fuse that resets on restart is not a fuse.
-  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "9router-step-budget-"));
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "acp-agenter-step-budget-"));
   process.env.DATA_DIR = tempDir;
   db = await import("@/lib/db/index.js");
   await db.initDb();

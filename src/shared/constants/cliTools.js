@@ -126,17 +126,17 @@ export const CLI_TOOLS = {
     color: "#1F6FEB",
     description: "GitHub Copilot in VS Code via AcpAgenter extension",
     configType: "guide",
-    docsUrl: "https://marketplace.visualstudio.com/items?itemName=hotrungnhan.9router-for-github-copilot",
+    docsUrl: "https://marketplace.visualstudio.com/items?itemName=hotrungnhan.acp-agenter-for-github-copilot",
     guideSteps: [
       {
         step: 1,
         title: "Install Extension",
-        desc: "In VS Code, open Extensions (Ctrl+Shift+X or Cmd+Shift+X), search for '9Router for Github Copilot' and click Install.",
+        desc: "In VS Code, open Extensions (Ctrl+Shift+X or Cmd+Shift+X), search for 'AcpAgenter for Github Copilot' and click Install.",
       },
       {
         step: 2,
         title: "Configure Server",
-        desc: "Press Cmd+Shift+P (or Ctrl+Shift+P), run '9Router: Configure Server', then enter your Server URL and API Key:",
+        desc: "Press Cmd+Shift+P (or Ctrl+Shift+P), run 'AcpAgenter: Configure Server', then enter your Server URL and API Key:",
         value: "{{baseUrl}}",
         copyable: true,
       },
@@ -420,11 +420,11 @@ amp --model "{{model}}"
     notes: [
       {
         type: "info",
-        text: "Grok Build uses ~/.grok/config.toml. AcpAgenter writes a [model.9router] custom model and sets it as the default.",
+        text: "Grok Build uses ~/.grok/config.toml. AcpAgenter writes a [model.acp-agenter] custom model and sets it as the default.",
       },
       {
         type: "info",
-        text: "After Apply, run grok (or /model 9router) to use the routed model. Switch back anytime with /model grok-build.",
+        text: "After Apply, run grok (or /model acp-agenter) to use the routed model. Switch back anytime with /model grok-build.",
       },
       {
         type: "warning",
@@ -508,7 +508,7 @@ gemini extensions install https://github.com/manalkaff/opendesign
     notes: [
       {
         type: "info",
-        text: "Pi uses ~/.pi/agent/models.json. AcpAgenter is configured under providers.9router as an OpenAI-compatible endpoint.",
+        text: "Pi uses ~/.pi/agent/models.json. AcpAgenter is configured under providers.acp-agenter as an OpenAI-compatible endpoint.",
       },
     ],
   },

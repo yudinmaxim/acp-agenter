@@ -1,6 +1,6 @@
 # トラブルシューティング
 
-9Router利用時の一般的な問題と解決策。
+AcpAgenter利用時の一般的な問題と解決策。
 
 ---
 
@@ -78,7 +78,7 @@
 **解決策:**
 
 1. **自動更新(デフォルト):**
-   9Routerは自動的にトークンを更新します。30秒待ってから再試行。
+   AcpAgenterは自動的にトークンを更新します。30秒待ってから再試行。
 
 2. **手動で再接続:**
    ```
@@ -135,15 +135,15 @@
 **問題:** 「ECONNREFUSED」または「Cannot connect to localhost:20128」。
 
 **原因:**
-- 9Routerが起動していない
+- AcpAgenterが起動していない
 - ポート20128がブロックされている
 - ファイアウォールが接続をブロック
 
 **解決策:**
 
-1. **9Routerを起動:**
+1. **AcpAgenterを起動:**
    ```bash
-   9router
+   acp-agenter
    ```
    ダッシュボードがhttp://localhost:3000で開くはず
 
@@ -164,7 +164,7 @@
 4. **クラウドエンドポイントを使用:**
    localhostが動作しない場合(例: Cursor IDE):
    ```
-   Endpoint: https://9router.com/v1
+   Endpoint: https://acp-agenter.com/v1
    ```
 
 ---
@@ -175,15 +175,15 @@
 
 **原因:**
 - ポート3000がすでに使用中
-- 9Routerがクラッシュした
+- AcpAgenterがクラッシュした
 - ブラウザキャッシュの問題
 
 **解決策:**
 
-1. **9Routerが実行中か確認:**
+1. **AcpAgenterが実行中か確認:**
    ```bash
    # プロセスを確認
-   ps aux | grep 9router
+   ps aux | grep acp-agenter
    
    # ポート3000を確認
    lsof -i :3000
@@ -199,13 +199,13 @@
    taskkill /PID <PID> /F
    ```
 
-3. **9Routerを再起動:**
+3. **AcpAgenterを再起動:**
    ```bash
    # 停止
-   pkill -f 9router
+   pkill -f acp-agenter
    
    # 起動
-   9router
+   acp-agenter
    ```
 
 4. **ブラウザキャッシュをクリア:**
@@ -320,8 +320,8 @@
 
 2. **キー形式を確認:**
    ```
-   正しい: 9r_xxxxxxxxxxxxxxxxxxxxxxxx
-   誤り: 9r_プレフィックスがない
+   正しい: aag_xxxxxxxxxxxxxxxxxxxxxxxx
+   誤り: aag_プレフィックスがない
    ```
 
 3. **CLI設定でキーを確認:**
@@ -333,19 +333,19 @@
    Settings → API Key
    
    # 環境変数
-   export OPENAI_API_KEY="9r_your_key"
+   export OPENAI_API_KEY="aag_your_key"
    ```
 
 4. **APIキーをテスト:**
    ```bash
    curl http://localhost:20128/v1/models \
-     -H "Authorization: Bearer 9r_your_key"
+     -H "Authorization: Bearer aag_your_key"
    ```
 
 ---
 
 ## さらにヘルプが必要?
 
-- **GitHub Issues:** [github.com/decolua/9router/issues](https://github.com/decolua/9router/issues)
-- **ドキュメント:** [9router.com/docs](https://9router.com/docs)
+- **GitHub Issues:** [github.com/yudinmaxim/acp-agenter/issues](https://github.com/yudinmaxim/acp-agenter/issues)
+- **ドキュメント:** [acp-agenter.com/docs](https://acp-agenter.com/docs)
 - **FAQ:** [faq.md](faq.md)

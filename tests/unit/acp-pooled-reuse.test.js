@@ -71,7 +71,7 @@ const REQUESTED_MODEL = "gpt-5.3-codex";
  * `rejectConfigOptions` reproduces Codex answering -32602 for a dashboard
  * option it does not expose — tolerated, the turn continues. `rejectModelPin`
  * reproduces the agent refusing `configId:"model"` itself, which now fails the
- * turn (an agent default may route back into 9router). The two are told apart
+ * turn (an agent default may route back into acp-agenter). The two are told apart
  * by configId because the base treats them differently. `exitCode` mirrors a
  * live process (null until it dies) — the reuse guard compares against exactly
  * that field.

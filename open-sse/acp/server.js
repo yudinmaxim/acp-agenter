@@ -1,10 +1,10 @@
 /**
- * AcpAgentServer — the ACP *agent* (server) side of 9router.
+ * AcpAgentServer — the ACP *agent* (server) side of acp-agenter.
  *
- * Zed spawns 9router as an External Agent and speaks ACP v1 over stdio: it
+ * Zed spawns acp-agenter as an External Agent and speaks ACP v1 over stdio: it
  * sends `initialize`, `session/new`, `session/prompt` … and we answer. Each
  * incoming dialogue is routed into an internal ACP child agent (codex-acp and
- * friends) through `openChild`, so 9router is a transparent proxy — the
+ * friends) through `openChild`, so acp-agenter is a transparent proxy — the
  * live-session state that kills the REST history-resend problem lives on the
  * child, held open by Zed driving only deltas.
  *
@@ -47,7 +47,7 @@ const ACP_ACTIVITY_VALUE = (provider, model, sessionId) => ({
 
 // Agent capabilities we can honestly advertise. loadSession is guaranteed by
 // our own ShadowTranscript (M3), not by the child, so it is always safe to
-// claim. authMethods:[] means "already authorized" (Q5) — 9router is
+// claim. authMethods:[] means "already authorized" (Q5) — acp-agenter is
 // operator-run and children authorize through it.
 const AGENT_CAPABILITIES = {
   loadSession: true,
@@ -629,7 +629,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       // Do not forward child configOptions: Codex child options contain its
       // private model list and make Zed render only Codex models.
       configOptions: [sharedModelOptions, ...extraOptions],
-      _meta: { modelCatalogSource: "9router-shared" },
+      _meta: { modelCatalogSource: "acp-agenter-shared" },
     });
     dialogues.get(zedSessionId).configOptions = [sharedModelOptions, ...extraOptions];
   }
@@ -971,7 +971,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       sessionId,
       models: buildModels(sharedCatalog, currentModel || null),
       configOptions: dialogue.configOptions,
-      _meta: { modelCatalogSource: "9router-shared" },
+      _meta: { modelCatalogSource: "acp-agenter-shared" },
     });
   }
 
@@ -985,7 +985,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     const dialogue = dialogues.get(sessionId);
     if (!dialogue) return fail(id, INVALID_PARAMS, "session not found");
 
-    if (configId === "9router_execution_mode") {
+    if (configId === "acp-agenter_execution_mode") {
       if (!EXECUTION_MODES.has(value)) return fail(id, INVALID_PARAMS, `unsupported AcpAgenter execution mode: ${value}`);
       dialogue.executionMode = value;
       dialogue.executionModeNative = false;
@@ -998,20 +998,20 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
         }
       }
       dialogue.configOptions = (dialogue.configOptions || []).map((option) =>
-        option.id === "9router_execution_mode" ? { ...option, currentValue: value } : option
+        option.id === "acp-agenter_execution_mode" ? { ...option, currentValue: value } : option
       );
       await persist(sessionId, dialogue);
       return reply(id, { configOptions: dialogue.configOptions });
     }
 
-    if (configId === "9router_skill") {
+    if (configId === "acp-agenter_skill") {
       if (typeof value !== "string") return fail(id, INVALID_PARAMS, "skill value must be a string");
       if (value !== "none" && !(await resolveSkill?.(value))) {
         return fail(id, INVALID_PARAMS, `AcpAgenter skill is not enabled: ${value}`);
       }
       dialogue.skillId = value;
       dialogue.configOptions = (dialogue.configOptions || []).map((option) =>
-        option.id === "9router_skill" ? { ...option, currentValue: value } : option
+        option.id === "acp-agenter_skill" ? { ...option, currentValue: value } : option
       );
       await persist(sessionId, dialogue);
       return reply(id, { configOptions: dialogue.configOptions });

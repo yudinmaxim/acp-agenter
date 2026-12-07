@@ -4,7 +4,7 @@
 // cannot find, so `opencode/space-bunny-free` — a prefix left over after the
 // provider was removed — was sent to api.openai.com under the name "opencode"
 // and came back as a 401 about an undefined key. That points at credentials
-// instead of at the real cause, and 9router even scheduled a retry against an
+// instead of at the real cause, and acp-agenter even scheduled a retry against an
 // endpoint that could never succeed.
 import { describe, it, expect, vi } from "vitest";
 

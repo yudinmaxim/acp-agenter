@@ -9,15 +9,15 @@ export const APP_CONFIG = {
 
 // GitHub configuration
 export const GITHUB_CONFIG = {
-  changelogUrl: "https://raw.githubusercontent.com/decolua/9router/refs/heads/master/CHANGELOG.md",
-  repositoryUrl: "https://github.com/decolua/9router",
+  changelogUrl: "https://raw.githubusercontent.com/yudinmaxim/acp-agenter/refs/heads/master/CHANGELOG.md",
+  repositoryUrl: "https://github.com/yudinmaxim/acp-agenter",
 };
 
 // Updater configuration
 export const UPDATER_CONFIG = {
-  npmPackageName: "9router",
-  installCmd: "npm i -g 9router",
-  installCmdLatest: "npm i -g 9router@latest --prefer-online",
+  npmPackageName: "acp-agenter",
+  installCmd: "npm i -g acp-agenter",
+  installCmdLatest: "npm i -g acp-agenter@latest --prefer-online",
   shutdownCountdownSec: 3,
   exitDelayMs: 500,
   statusPort: 20129,

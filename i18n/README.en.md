@@ -1,9 +1,9 @@
 <div align="center">
-  <img src="../images/9router.png?1" alt="AcpAgenter Dashboard" width="800"/>
+  <img src="../images/acp-agenter.png?1" alt="AcpAgenter Dashboard" width="800"/>
 
   # AcpAgenter — ACP agents + free AI router & token saver
 
-  **A fork of 9router: local ACP agents (Codex, OpenCode, Devin CLI, Koda) as providers, RTK/Headroom token savings and host access via HostRunner.**
+  **A fork of acp-agenter: local ACP agents (Codex, OpenCode, Devin CLI, Koda) as providers, RTK/Headroom token savings and host access via HostRunner.**
 
   [![GitHub](https://img.shields.io/badge/github-yudinmaxim%2Facp--agenter-blue?logo=github)](https://github.com/yudinmaxim/acp-agenter)
   [![License](https://img.shields.io/badge/license-MIT-green)](../LICENSE)
@@ -13,11 +13,11 @@
 
 ---
 
-> ## AcpAgenter is a fork of 9router
+> ## AcpAgenter is a fork of acp-agenter
 >
 > The [Russian README](../README.md) carries the full fork overview — ACP
 > agents, Koda, HostRunner, skills and deployment. Everything below is
-> upstream documentation: `npm i -g 9router` and `decolua/9router` images
+> upstream documentation: `npm i -g acp-agenter` and `yudinmaxim/acp-agenter` images
 > refer to upstream, not to this fork.
 
 ---
@@ -79,8 +79,8 @@ Result: Never stop coding, minimal cost + 20-40% token savings via RTK
 **1. Install globally:**
 
 ```bash
-npm install -g 9router
-9router
+npm install -g acp-agenter
+acp-agenter
 ```
 
 🎉 Dashboard opens at `http://localhost:20128`
@@ -102,7 +102,7 @@ Claude Code/Codex/OpenClaw/Cursor/Cline Settings:
 
 **Alternative: run from source (this repository):**
 
-This fork is built as `acp-agenter` (CLI binary `acp-agenter`); source and Docker builds from this repository are the expected local path. The `npm i -g 9router` commands above refer to upstream.
+This fork is built as `acp-agenter` (CLI binary `acp-agenter`); source and Docker builds from this repository are the expected local path. The `npm i -g acp-agenter` commands above refer to upstream.
 
 ```bash
 cp .env.example .env
@@ -1038,7 +1038,7 @@ Cost: $0 forever (+ 20-40% token savings via RTK)!
 ```
 Settings → Models → Advanced:
   OpenAI API Base URL: http://localhost:20128/v1
-  OpenAI API Key: [from 9router dashboard]
+  OpenAI API Key: [from acp-agenter dashboard]
   Model: cc/claude-opus-4-7
 ```
 
@@ -1051,7 +1051,7 @@ Edit `~/.claude/config.json`:
 ```json
 {
   "anthropic_api_base": "http://localhost:20128/v1",
-  "anthropic_api_key": "your-9router-api-key"
+  "anthropic_api_key": "your-acp-agenter-api-key"
 }
 ```
 
@@ -1059,7 +1059,7 @@ Edit `~/.claude/config.json`:
 
 ```bash
 export OPENAI_BASE_URL="http://localhost:20128"
-export OPENAI_API_KEY="your-9router-api-key"
+export OPENAI_API_KEY="your-acp-agenter-api-key"
 
 codex "your prompt"
 ```
@@ -1079,15 +1079,15 @@ Dashboard → CLI Tools → OpenClaw → Select Model → Apply
   "agents": {
     "defaults": {
       "model": {
-        "primary": "9router/kr/claude-sonnet-4.5"
+        "primary": "acp-agenter/kr/claude-sonnet-4.5"
       }
     }
   },
   "models": {
     "providers": {
-      "9router": {
+      "acp-agenter": {
         "baseUrl": "http://127.0.0.1:20128/v1",
-        "apiKey": "sk_9router",
+        "apiKey": "sk_acp-agenter",
         "api": "openai-completions",
         "models": [
           {
@@ -1121,20 +1121,20 @@ Model: cc/claude-opus-4-7
 
 ```bash
 # Clone and install
-git clone https://github.com/decolua/9router.git
-cd 9router
+git clone https://github.com/yudinmaxim/acp-agenter.git
+cd acp-agenter
 npm install
 npm run build
 
 # Configure
 export JWT_SECRET="your-secure-secret-change-this"
 export INITIAL_PASSWORD="your-password"
-export DATA_DIR="/var/lib/9router"
+export DATA_DIR="/var/lib/acp-agenter"
 export PORT="20128"
 export HOSTNAME="0.0.0.0"
 export NODE_ENV="production"
 export NEXT_PUBLIC_BASE_URL="http://localhost:20128"
-export NEXT_PUBLIC_CLOUD_URL="https://9router.com"
+export NEXT_PUBLIC_CLOUD_URL="https://acp-agenter.com"
 export API_KEY_SECRET="endpoint-proxy-api-key-secret"
 export MACHINE_ID_SALT="endpoint-proxy-salt"
 
@@ -1143,7 +1143,7 @@ npm run start
 
 # Or use PM2
 npm install -g pm2
-pm2 start npm --name 9router -- start
+pm2 start npm --name acp-agenter -- start
 pm2 save
 pm2 startup
 ```
@@ -1152,18 +1152,18 @@ pm2 startup
 
 Published images (multi-platform `linux/amd64` + `linux/arm64`):
 
-- Docker Hub: [`decolua/9router`](https://hub.docker.com/r/decolua/9router)
-- GHCR: [`ghcr.io/decolua/9router`](https://github.com/decolua/9router/pkgs/container/9router)
+- Docker Hub: [`yudinmaxim/acp-agenter`](https://hub.docker.com/r/yudinmaxim/acp-agenter)
+- GHCR: [`ghcr.io/yudinmaxim/acp-agenter`](https://github.com/yudinmaxim/acp-agenter/pkgs/container/acp-agenter)
 
 **Quick start (use published image):**
 
 ```bash
 docker run -d \
-  --name 9router \
+  --name acp-agenter \
   -p 20128:20128 \
-  -v "$HOME/.9router:/app/data" \
+  -v "$HOME/.acp-agenter:/app/data" \
   -e DATA_DIR=/app/data \
-  decolua/9router:latest
+  yudinmaxim/acp-agenter:latest
 ```
 
 → Open http://localhost:20128
@@ -1171,11 +1171,11 @@ docker run -d \
 **Build from source (dev):**
 
 ```bash
-git clone https://github.com/decolua/9router.git
-cd 9router/app
-docker build -t 9router .
-docker run -d --name 9router -p 20128:20128 \
-  -v "$HOME/.9router:/app/data" -e DATA_DIR=/app/data 9router
+git clone https://github.com/yudinmaxim/acp-agenter.git
+cd acp-agenter/app
+docker build -t acp-agenter .
+docker run -d --name acp-agenter -p 20128:20128 \
+  -v "$HOME/.acp-agenter:/app/data" -e DATA_DIR=/app/data acp-agenter
 ```
 
 **Container defaults:**
@@ -1186,28 +1186,28 @@ docker run -d --name 9router -p 20128:20128 \
 **Useful commands:**
 
 ```bash
-docker logs -f 9router
-docker restart 9router
-docker stop 9router && docker rm 9router
-docker pull decolua/9router:latest   # update to latest
+docker logs -f acp-agenter
+docker restart acp-agenter
+docker stop acp-agenter && docker rm acp-agenter
+docker pull yudinmaxim/acp-agenter:latest   # update to latest
 ```
 
-**Data persistence:** `$HOME/.9router/db/data.sqlite` on host ↔ `/app/data/db/data.sqlite` in container.
+**Data persistence:** `$HOME/.acp-agenter/db/data.sqlite` on host ↔ `/app/data/db/data.sqlite` in container.
 
 ### Environment Variables
 
 | Variable                                             | Default                                  | Description                                                                         |
 | ---------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------- |
-| `JWT_SECRET`                                         | Auto-generated (`~/.9router/jwt-secret`) | JWT signing secret for dashboard auth cookie (override to share across instances)   |
+| `JWT_SECRET`                                         | Auto-generated (`~/.acp-agenter/jwt-secret`) | JWT signing secret for dashboard auth cookie (override to share across instances)   |
 | `INITIAL_PASSWORD`                                   | `123456`                                 | First login password when no saved hash exists                                      |
-| `DATA_DIR`                                           | `~/.9router`                             | Main app data location (SQLite at `$DATA_DIR/db/data.sqlite`)                       |
+| `DATA_DIR`                                           | `~/.acp-agenter`                             | Main app data location (SQLite at `$DATA_DIR/db/data.sqlite`)                       |
 | `PORT`                                               | framework default                        | Service port (`20128` in examples)                                                  |
 | `HOSTNAME`                                           | framework default                        | Bind host (Docker defaults to `0.0.0.0`)                                            |
 | `NODE_ENV`                                           | runtime default                          | Set `production` for deploy                                                         |
 | `BASE_URL`                                           | `http://localhost:20128`                 | Server-side internal base URL used by cloud sync jobs                               |
-| `CLOUD_URL`                                          | `https://9router.com`                    | Server-side cloud sync endpoint base URL                                            |
+| `CLOUD_URL`                                          | `https://acp-agenter.com`                    | Server-side cloud sync endpoint base URL                                            |
 | `NEXT_PUBLIC_BASE_URL`                               | `http://localhost:3000`                  | Backward-compatible/public base URL (prefer `BASE_URL` for server runtime)          |
-| `NEXT_PUBLIC_CLOUD_URL`                              | `https://9router.com`                    | Backward-compatible/public cloud URL (prefer `CLOUD_URL` for server runtime)        |
+| `NEXT_PUBLIC_CLOUD_URL`                              | `https://acp-agenter.com`                    | Backward-compatible/public cloud URL (prefer `CLOUD_URL` for server runtime)        |
 | `API_KEY_SECRET`                                     | `endpoint-proxy-api-key-secret`          | HMAC secret for generated API keys                                                  |
 | `MACHINE_ID_SALT`                                    | `endpoint-proxy-salt`                    | Salt for stable machine ID hashing                                                  |
 | `ENABLE_REQUEST_LOGS`                                | `false`                                  | Enables request/response logs under `logs/`                                         |
@@ -1228,7 +1228,7 @@ Notes:
 - Main app state: `${DATA_DIR}/db/data.sqlite` (SQLite — providers, combos, aliases, keys, settings, usage history)
 - Auto backups: `${DATA_DIR}/db/backups/`
 - Optional request/translator logs: `<repo>/logs/...` when `ENABLE_REQUEST_LOGS=true`
-- Both `${DATA_DIR}` and `~/.9router` resolve to the same location in a Docker container — the symlink `/root/.9router -> /app/data` is created at build time.
+- Both `${DATA_DIR}` and `~/.acp-agenter` resolve to the same location in a Docker container — the symlink `/root/.acp-agenter -> /app/data` is created at build time.
 
 </details>
 
@@ -1390,9 +1390,9 @@ Authorization: Bearer your-api-key
 
 ## 📧 Support
 
-- **Website**: [9router.com](https://9router.com)
-- **GitHub**: [github.com/decolua/9router](https://github.com/decolua/9router)
-- **Issues**: [github.com/decolua/9router/issues](https://github.com/decolua/9router/issues)
+- **Website**: [acp-agenter.com](https://acp-agenter.com)
+- **GitHub**: [github.com/yudinmaxim/acp-agenter](https://github.com/yudinmaxim/acp-agenter)
+- **Issues**: [github.com/yudinmaxim/acp-agenter/issues](https://github.com/yudinmaxim/acp-agenter/issues)
 
 ---
 
@@ -1400,17 +1400,17 @@ Authorization: Bearer your-api-key
 
 Thanks to all contributors who helped make AcpAgenter better!
 
-[![Contributors](https://contrib.rocks/image?repo=decolua/9router&max=150&columns=15&anon=1&v=20260309)](https://github.com/decolua/9router/graphs/contributors)
+[![Contributors](https://contrib.rocks/image?repo=yudinmaxim/acp-agenter&max=150&columns=15&anon=1&v=20260309)](https://github.com/yudinmaxim/acp-agenter/graphs/contributors)
 
 ---
 
 ## 📊 Star Chart
 
-[![Star Chart](https://starchart.cc/decolua/9router.svg?variant=adaptive)](https://starchart.cc/decolua/9router)
+[![Star Chart](https://starchart.cc/yudinmaxim/acp-agenter.svg?variant=adaptive)](https://starchart.cc/yudinmaxim/acp-agenter)
 
 ## 🔀 Forks
 
-**[OmniRoute](https://github.com/diegosouzapw/OmniRoute)** — A full-featured TypeScript fork of 9Router. Adds 36+ providers, 4-tier auto-fallback, multi-modal APIs (images, embeddings, audio, TTS), circuit breaker, semantic cache, LLM evaluations, and a polished dashboard. 368+ unit tests. Available via npm and Docker.
+**[OmniRoute](https://github.com/diegosouzapw/OmniRoute)** — A full-featured TypeScript fork of AcpAgenter. Adds 36+ providers, 4-tier auto-fallback, multi-modal APIs (images, embeddings, audio, TTS), circuit breaker, semantic cache, LLM evaluations, and a polished dashboard. 368+ unit tests. Available via npm and Docker.
 
 ---
 

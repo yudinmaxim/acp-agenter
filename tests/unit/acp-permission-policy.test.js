@@ -174,7 +174,7 @@ describe("ACP permission policy", () => {
     const child = makeAgent({ toolKind: "execute", locations: [] });
     await run(child, {
       acpPermissions: { execute: { inside: "always", outside: "always" } },
-      credentials: { rawHeaders: { "x-9router-acp-permissions": "execute=deny" } },
+      credentials: { rawHeaders: { "x-acp-agenter-acp-permissions": "execute=deny" } },
     });
     expect(chosen(child).optionId).toBe("reject");
   });

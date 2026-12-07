@@ -3,8 +3,8 @@ import path from "node:path";
 import { getMcpServers } from "@/models";
 import { getMcpProxyKey, MCP_PROXY_KEY_HEADER } from "@/lib/mcp/proxyKey";
 
-const HOST_RUNNER_DEFAULT_IN = "/var/lib/9r-runner/in";
-const HOST_RUNNER_DEFAULT_OUT = "/var/lib/9r-runner/out";
+const HOST_RUNNER_DEFAULT_IN = "/var/lib/aag-runner/in";
+const HOST_RUNNER_DEFAULT_OUT = "/var/lib/aag-runner/out";
 
 let warnedMissingPlugin = false;
 
@@ -36,9 +36,9 @@ function envFlag(value) {
  * ACP union accepts. An object there kills the whole session with -32603.
  */
 function hostRunnerTarget() {
-  if (!envFlag(process.env.NINEROUTER_HOST_RUNNER)) return null;
+  if (!envFlag(process.env.ACPAGENTER_HOST_RUNNER ?? process.env.NINEROUTER_HOST_RUNNER)) return null;
 
-  const configured = process.env.NINEROUTER_HOST_RUNNER_PLUGIN;
+  const configured = process.env.ACPAGENTER_HOST_RUNNER_PLUGIN ?? process.env.NINEROUTER_HOST_RUNNER_PLUGIN;
   const pluginPath = path.resolve(
     configured || path.join(process.cwd(), "host-runner", "plugin.mjs")
   );
@@ -46,7 +46,7 @@ function hostRunnerTarget() {
     if (!warnedMissingPlugin) {
       warnedMissingPlugin = true;
       console.warn(
-        `[hostrunner] plugin not found at ${pluginPath}; set NINEROUTER_HOST_RUNNER_PLUGIN ` +
+        `[hostrunner] plugin not found at ${pluginPath}; set ACPAGENTER_HOST_RUNNER_PLUGIN ` +
           "or mount host-runner/ into the container"
       );
     }

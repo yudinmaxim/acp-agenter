@@ -1,7 +1,7 @@
-# Overlay for the experimental 9router ACP container.
+# Overlay for the experimental acp-agenter ACP container.
 #
 # The service name MUST match the one in /home/maxim/vpn/docker-compose.yml
-# ("9router-acp-ui"); the older name "9router-acp" created a second unwanted
+# ("acp-agenter-acp-ui"); the older name "acp-agenter-acp" created a second unwanted
 # container instead of patching the existing one.
 #
 # Usage (keep the existing Compose project name!):
@@ -9,21 +9,21 @@
 #   docker compose -p vpn \
 #     -f docker-compose.yml \
 #     -f docker-compose.vpn.yml \
-#     -f /home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml \
-#     up -d 9router-acp-ui
+#     -f /home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-compose.hostrunner.yml \
+#     up -d acp-agenter-acp-ui
 #
 # The same overlay works with the alternative channel:
 #   docker compose -p vpn \
 #     -f docker-compose.yml \
 #     -f docker-compose.vpn-hiddify.yml \
-#     -f /home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml \
-#     up -d 9router-acp-ui
+#     -f /home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-compose.hostrunner.yml \
+#     up -d acp-agenter-acp-ui
 #
 # The operator still runs host-runner/daemon.py on the host (systemd --user);
 # this file only gives the in-container MCP plugin access to the two queue
 # directories and switches the optional stdio MCP server on.
 services:
-  9router-acp-ui:
+  acp-agenter-acp-ui:
     # Built image name. Service/container/volume names stay as-is for
     # compatibility with existing /home/maxim/vpn compose files.
     image: acp-agenter:latest
@@ -31,18 +31,18 @@ services:
     # prebuilt image without it would make the runner invisible to agents.
     # The base compose already has the same build block; this is idempotent.
     build:
-      context: /home/maxim/Projects/personal-projects/9router-max-exp
-      dockerfile: /home/maxim/Projects/personal-projects/9router-max-exp/Dockerfile
+      context: /home/maxim/Projects/personal-projects/acp-agenter-max-exp
+      dockerfile: /home/maxim/Projects/personal-projects/acp-agenter-max-exp/Dockerfile
       args:
         NODE_IMAGE: node:22-bookworm-slim
         APP_VERSION: experimental-vpn
     environment:
       KODA_ACP_DEBUG: "${KODA_ACP_DEBUG:-0}"
-      NINEROUTER_HOST_RUNNER: "1"
-      NINEROUTER_HOST_RUNNER_PLUGIN: /app/host-runner/plugin.mjs
-      HOST_RUNNER_IN_DIR: /var/lib/9r-runner/in
-      HOST_RUNNER_OUT_DIR: /var/lib/9r-runner/out
-      DEVIN_MCP_SERVERS: '{"hostrunner":{"command":"/usr/local/bin/node","args":["/app/host-runner/plugin.mjs"],"env":{"HOST_RUNNER_IN_DIR":"/var/lib/9r-runner/in","HOST_RUNNER_OUT_DIR":"/var/lib/9r-runner/out"}},"kompas3d":{"command":"/home/maxim/Projects/personal-projects/kompas3d-ai/.venv-mcp/bin/python","args":["/home/maxim/.kompas-3d-ai/server.py"],"env":{"KOMPAS_BRIDGE_SOCKET":"/tmp/kompas-bridge/bridge.sock"}}}'
+      ACPAGENTER_HOST_RUNNER: "1"
+      ACPAGENTER_HOST_RUNNER_PLUGIN: /app/host-runner/plugin.mjs
+      HOST_RUNNER_IN_DIR: /var/lib/aag-runner/in
+      HOST_RUNNER_OUT_DIR: /var/lib/aag-runner/out
+      DEVIN_MCP_SERVERS: '{"hostrunner":{"command":"/usr/local/bin/node","args":["/app/host-runner/plugin.mjs"],"env":{"HOST_RUNNER_IN_DIR":"/var/lib/aag-runner/in","HOST_RUNNER_OUT_DIR":"/var/lib/aag-runner/out"}},"kompas3d":{"command":"/home/maxim/Projects/personal-projects/kompas3d-ai/.venv-mcp/bin/python","args":["/home/maxim/.kompas-3d-ai/server.py"],"env":{"KOMPAS_BRIDGE_SOCKET":"/tmp/kompas-bridge/bridge.sock"}}}'
     volumes:
       # Kompas bridge: shared working directory between host and container.
       - /tmp/kompas-bridge:/tmp/kompas-bridge
@@ -50,14 +50,14 @@ services:
       - /home/maxim/.kompas-3d-ai:/home/maxim/.kompas-3d-ai
       # Kompas3D: shared application data.
       - /usr/local/share/kompas-3d:/usr/local/share/kompas-3d
-      # Same queue, two target paths. `/var/lib/9r-runner/*` is what the
-      # router's own ACP plugin (NINEROUTER_HOST_RUNNER) is told to use; the
+      # Same queue, two target paths. `/var/lib/aag-runner/*` is what the
+      # router's own ACP plugin (ACPAGENTER_HOST_RUNNER) is told to use; the
       # host-identical copy exists because ~/.codex/config.toml is shared with
       # the host, and its [mcp_servers.hostrunner] entry must resolve the same
       # absolute paths whether codex runs on the host or inside this container.
-      - /home/maxim/.9r-host-runner/in:/var/lib/9r-runner/in
-      - /home/maxim/.9r-host-runner/out:/var/lib/9r-runner/out:ro
-      - /home/maxim/.9r-host-runner/in:/home/maxim/.9r-host-runner/in
-      - /home/maxim/.9r-host-runner/out:/home/maxim/.9r-host-runner/out:ro
+      - /home/maxim/.aag-host-runner/in:/var/lib/aag-runner/in
+      - /home/maxim/.aag-host-runner/out:/var/lib/aag-runner/out:ro
+      - /home/maxim/.aag-host-runner/in:/home/maxim/.aag-host-runner/in
+      - /home/maxim/.aag-host-runner/out:/home/maxim/.aag-host-runner/out:ro
       # NOTE: no extra mount for tools.json is needed — the base compose already
       # bind-mounts /home/maxim/Projects rw at the same path the daemon reads.

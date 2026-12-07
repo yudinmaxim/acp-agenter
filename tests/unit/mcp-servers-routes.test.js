@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { createServer } from "node:http";
 
-process.env.DATA_DIR = "/tmp/9r-mcp-routes-test";
+process.env.DATA_DIR = "/tmp/aag-mcp-routes-test";
 
 const { POST, GET } = await import("@/app/api/mcp-servers/route");
 const item = await import("@/app/api/mcp-servers/[id]/route");

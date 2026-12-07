@@ -5,7 +5,7 @@ import path from "node:path";
 
 // Both modules read their file path from DATA_DIR at import time, so the temp
 // data dir has to be in place before the first import.
-const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "9r-catalog-"));
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "aag-catalog-"));
 process.env.DATA_DIR = dataDir;
 const catalogFile = path.join(dataDir, "model-catalog.json");
 

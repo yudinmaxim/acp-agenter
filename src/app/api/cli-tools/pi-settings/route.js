@@ -38,9 +38,9 @@ const checkPiInstalled = async () => {
   }
 };
 
-const has9RouterConfig = (settings) => {
+const hasAcpAgenterConfig = (settings) => {
   if (!settings || !settings.providers) return false;
-  const p = settings.providers["9router"];
+  const p = settings.providers["acp-agenter"] ?? settings.providers["9router"];
   if (p && p.baseUrl) return true;
   for (const prov of Object.values(settings.providers)) {
     if (prov.baseUrl && prov.baseUrl.includes("20128")) return true;
@@ -91,7 +91,7 @@ export async function GET() {
     return NextResponse.json({
       installed: true,
       config,
-      has9Router: has9RouterConfig(config),
+      hasAcpAgenter: hasAcpAgenterConfig(config),
       configPath,
     });
   } catch (err) {
@@ -145,13 +145,14 @@ export async function POST(request) {
       modelList = [{ id: modelId, name: modelId, contextWindow: 128000, maxTokens: 16384 }];
     }
 
-    existing.providers["9router"] = {
+    existing.providers["acp-agenter"] = {
       ...existingProvider,
       baseUrl: normalizedBaseUrl,
       apiKey: apiKey || existingProvider.apiKey || await resolveCliApiKey(null),
       api: existingProvider.api || "openai-completions",
       models: modelList,
     };
+    delete existing.providers["9router"];
 
     await fs.writeFile(configPath, JSON.stringify(existing, null, 2), "utf-8");
 
@@ -176,7 +177,8 @@ export async function DELETE() {
       return NextResponse.json({ success: true, message: "No config file to reset" });
     }
 
-    if (existing.providers && existing.providers["9router"]) {
+    if (existing.providers && (existing.providers["acp-agenter"] || existing.providers["9router"])) {
+      delete existing.providers["acp-agenter"];
       delete existing.providers["9router"];
       if (Object.keys(existing.providers).length === 0) delete existing.providers;
       await fs.writeFile(configPath, JSON.stringify(existing, null, 2), "utf-8");

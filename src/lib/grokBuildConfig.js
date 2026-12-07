@@ -1,8 +1,14 @@
-export const GROK_MAIN_MODEL_SLOT = "9router";
+export const GROK_MAIN_MODEL_SLOT = "acp-agenter";
 export const GROK_BUILTIN_DEFAULT = "grok-build";
 export const GROK_SUBAGENT_TYPES = ["general-purpose", "explore", "plan"];
 
-const UNSET_SENTINEL = "__9router_unset__";
+// Pre-rebrand installs wrote slot "9router" / markers "# 9router-prev-*".
+const LEGACY_MAIN_MODEL_SLOT = "9router";
+const legacyModelSlot = (type) => `${LEGACY_MAIN_MODEL_SLOT}-${type}`;
+const LEGACY_SLOTS = [LEGACY_MAIN_MODEL_SLOT, ...GROK_SUBAGENT_TYPES.map(legacyModelSlot)];
+const isOurSlot = (value) => value === GROK_MAIN_MODEL_SLOT || LEGACY_SLOTS.includes(value);
+
+const UNSET_SENTINEL = "__acp-agenter_unset__";
 const MODELS_SECTION = "models";
 const SUBAGENT_MODELS_SECTION = "subagents.models";
 
@@ -17,10 +23,10 @@ const sectionRegExp = (section) =>
 
 const modelSlot = (type) => `${GROK_MAIN_MODEL_SLOT}-${type}`;
 
-const previousDefaultRegExp = /^# 9router-prev-default = "([^"]*)"[ \t]*\r?\n?/m;
+const previousDefaultRegExp = /^# acp-agenter-prev-default = "([^"]*)"[ \t]*\r?\n?/m;
 const previousSubagentRegExp = (type) =>
   new RegExp(
-    `^# 9router-prev-subagent-${escapeRegExp(type)} = "([^"]*)"[ \\t]*\\r?\\n?`,
+    `^# acp-agenter-prev-subagent-${escapeRegExp(type)} = "([^"]*)"[ \\t]*\\r?\\n?`,
     "m",
   );
 
@@ -131,8 +137,8 @@ function insertMarker(toml, marker) {
 function rememberPreviousDefault(toml) {
   if (previousDefaultRegExp.test(toml)) return toml;
   const current = getSectionField(toml, MODELS_SECTION, "default");
-  if (!current || current === GROK_MAIN_MODEL_SLOT) return toml;
-  return insertMarker(toml, `# 9router-prev-default = ${tomlString(current)}\n`);
+  if (!current || isOurSlot(current)) return toml;
+  return insertMarker(toml, `# acp-agenter-prev-default = ${tomlString(current)}\n`);
 }
 
 function restorePreviousDefault(toml) {
@@ -148,10 +154,10 @@ function rememberPreviousSubagent(toml, type) {
   const regexp = previousSubagentRegExp(type);
   if (regexp.test(toml)) return toml;
   const current = getSectionField(toml, SUBAGENT_MODELS_SECTION, type);
-  const previous = current == null ? UNSET_SENTINEL : current;
+  const previous = current == null || isOurSlot(current) ? UNSET_SENTINEL : current;
   return insertMarker(
     toml,
-    `# 9router-prev-subagent-${type} = ${tomlString(previous)}\n`,
+    `# acp-agenter-prev-subagent-${type} = ${tomlString(previous)}\n`,
   );
 }
 
@@ -159,7 +165,8 @@ function restorePreviousSubagent(toml, type) {
   const regexp = previousSubagentRegExp(type);
   const previous = toml.match(regexp)?.[1] || UNSET_SENTINEL;
   let next = toml.replace(regexp, "");
-  if (getSectionField(next, SUBAGENT_MODELS_SECTION, type) !== modelSlot(type)) {
+  const mapping = getSectionField(next, SUBAGENT_MODELS_SECTION, type);
+  if (mapping !== modelSlot(type) && mapping !== legacyModelSlot(type)) {
     return next;
   }
   if (previous === UNSET_SENTINEL) {
@@ -174,13 +181,14 @@ export function parseGrokBuildConfig(toml) {
   for (const type of GROK_SUBAGENT_TYPES) {
     const mapping = getSectionField(toml, SUBAGENT_MODELS_SECTION, type);
     subagentMappings[type] = mapping;
-    subagentModels[type] = mapping === modelSlot(type)
+    subagentModels[type] = mapping === modelSlot(type) || mapping === legacyModelSlot(type)
       ? parseModelSection(toml, mapping)
       : null;
   }
 
   return {
-    model: parseModelSection(toml, GROK_MAIN_MODEL_SLOT),
+    model: parseModelSection(toml, GROK_MAIN_MODEL_SLOT)
+      ?? parseModelSection(toml, LEGACY_MAIN_MODEL_SLOT),
     default: getSectionField(toml, MODELS_SECTION, "default"),
     subagentModels,
     subagentMappings,
@@ -191,18 +199,26 @@ export function parseGrokBuildConfig(toml) {
  * Apply main model and optional per-type subagent overrides while preserving all unrelated TOML.
  * `subagentModels === undefined` leaves existing subagent config untouched for API compatibility.
  */
+// Drop pre-rebrand "9router" model sections and rename their markers so the
+// new slot names own the config going forward.
+function migrateLegacySlots(toml) {
+  let next = toml.replace(/^# 9router-prev-/gm, "# acp-agenter-prev-");
+  for (const slot of LEGACY_SLOTS) next = removeModelSection(next, slot);
+  return next;
+}
+
 export function applyGrokBuildConfig(
   toml,
   { baseUrl, apiKey, model, contextWindow, subagentModels },
 ) {
-  let next = rememberPreviousDefault(toml);
+  let next = rememberPreviousDefault(migrateLegacySlots(toml));
   next = upsertModelSection(next, {
     slot: GROK_MAIN_MODEL_SLOT,
     model,
     baseUrl,
     apiKey,
     contextWindow,
-    name: "9Router",
+    name: "AcpAgenter",
   });
   next = setSectionField(next, MODELS_SECTION, "default", GROK_MAIN_MODEL_SLOT);
 
@@ -218,7 +234,7 @@ export function applyGrokBuildConfig(
           baseUrl,
           apiKey,
           contextWindow: selected.contextWindow,
-          name: `9Router ${type}`,
+          name: `AcpAgenter ${type}`,
         });
         next = setSectionField(next, SUBAGENT_MODELS_SECTION, type, slot);
       } else {
@@ -232,7 +248,7 @@ export function applyGrokBuildConfig(
 }
 
 export function resetGrokBuildConfig(toml) {
-  let next = toml;
+  let next = migrateLegacySlots(toml);
   for (const type of GROK_SUBAGENT_TYPES) {
     next = restorePreviousSubagent(next, type);
     next = removeModelSection(next, modelSlot(type));

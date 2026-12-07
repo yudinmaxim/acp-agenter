@@ -10,7 +10,7 @@ describe("ACP skill prompt composition", () => {
       content: "Follow the Algorithm Engineering cycle.",
     });
 
-    expect(prompt).toContain("[9Router skill: aae — Agentic Algorithm Engineering]");
+    expect(prompt).toContain("[AcpAgenter skill: aae — Agentic Algorithm Engineering]");
     expect(prompt).toContain("Using skill: aae (Agentic Algorithm Engineering).");
     expect(prompt).toContain("Follow the Algorithm Engineering cycle.");
     expect(prompt.endsWith("[User]\nOptimize this repository.")).toBe(true);
@@ -37,7 +37,7 @@ describe("ACP skill prompt composition", () => {
     const designSkill = SKILLS.find((skill) => skill.id === "designmd");
     expect(matchesSkillActivation("$designmd implement this screen", designSkill)).toBe(true);
     expect(matchesSkillActivation("Используй скилл DESIGN.md для этого интерфейса", designSkill)).toBe(true);
-    expect(matchesSkillActivation("используй скилл генерации изображений", SKILLS.find((skill) => skill.id === "9router-image"))).toBe(true);
+    expect(matchesSkillActivation("используй скилл генерации изображений", SKILLS.find((skill) => skill.id === "acp-agenter-image"))).toBe(true);
     expect(matchesSkillActivation("Explain what DESIGN.md means", designSkill)).toBe(false);
   });
 });

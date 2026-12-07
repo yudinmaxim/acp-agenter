@@ -7,7 +7,7 @@
 // Usage:
 //   PROXY_HOST=0.0.0.0 PROXY_PORT=8888 node host-runner/koda-proxy.js
 //
-// Then set in the koda-acp provider env (9Router dashboard -> Providers):
+// Then set in the koda-acp provider env (AcpAgenter dashboard -> Providers):
 //   HTTP_PROXY=http://<host>:8888
 //   HTTPS_PROXY=http://<host>:8888
 //   NO_PROXY=localhost,127.0.0.1,172.20.0.1

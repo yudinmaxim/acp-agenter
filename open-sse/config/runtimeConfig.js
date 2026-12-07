@@ -75,12 +75,14 @@ export const MCP_TOOL_LOOP_MAX = Number.isFinite(MCP_TOOL_LOOP_MAX_RAW) && MCP_T
 export const DEFAULT_MAX_TOKENS = 64000;
 export const DEFAULT_MIN_TOKENS = 32000;
 
-export const TOKEN_SAVER_HEADER = "x-9router-token-saver";
+export const TOKEN_SAVER_HEADER = "x-acp-agenter-token-saver";
+// Pre-rebrand spelling — read as fallback so older clients keep working.
+export const LEGACY_TOKEN_SAVER_HEADER = "x-9router-token-saver";
 
 // ─── ACP agent permissions ───────────────────────────────────────────────────
 // When an ACP agent wants to run a tool it asks the client
 // (session/request_permission) and blocks the turn until it is answered.
-// 9router is a headless proxy with nobody to prompt, so it decides from policy.
+// acp-agenter is a headless proxy with nobody to prompt, so it decides from policy.
 //
 // Per-action, split by whether the target is inside the agent's working
 // directory. `execute` and `delete` are split like the others only so the shape
@@ -98,7 +100,8 @@ export const ACP_PERMISSION_ACTIONS = ["read", "search", "edit", "move", "delete
 
 export const ACP_PERMISSION_VALUES = ["always", "once", "deny"];
 
-export const ACP_PERMISSION_HEADER = "x-9router-acp-permissions";
+export const ACP_PERMISSION_HEADER = "x-acp-agenter-acp-permissions";
+export const LEGACY_ACP_PERMISSION_HEADER = "x-9router-acp-permissions";
 
 // Body-level equivalent of the header, for clients that cannot set headers.
 export const ACP_PERMISSION_BODY_KEY = "acp_permissions";
@@ -106,7 +109,8 @@ export const ACP_PERMISSION_BODY_KEY = "acp_permissions";
 // Per-request override for the agent options pinned on the provider page
 // ({"mode":"read-only"}). Same layering as ACP permissions: request beats
 // dashboard, and neither is persisted.
-export const ACP_DEFAULTS_HEADER = "x-9router-acp-defaults";
+export const ACP_DEFAULTS_HEADER = "x-acp-agenter-acp-defaults";
+export const LEGACY_ACP_DEFAULTS_HEADER = "x-9router-acp-defaults";
 export const ACP_DEFAULTS_BODY_KEY = "acp_defaults";
 
 // Permissive by default: the agent is a local process running as the user and

@@ -22,7 +22,7 @@ let service;
 let repo;
 
 beforeAll(async () => {
-  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "9router-step-budget-svc-"));
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "acp-agenter-step-budget-svc-"));
   process.env.DATA_DIR = tempDir;
   const db = await import("@/lib/db/index.js");
   await db.initDb();

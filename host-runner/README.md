@@ -12,13 +12,13 @@
 host-runner/plugin.mjs (stdio MCP, внутри контейнера)
   │ пишет <id>.request.json
   ▼
-/var/lib/9r-runner/in     → монтируется с хоста ~/.9r-host-runner/in (rw)
+/var/lib/aag-runner/in     → монтируется с хоста ~/.aag-host-runner/in (rw)
   │
   ▼
-host-runner/daemon.py     → systemd --user, выполняет только ~/.9r-host-runner/tools.json
+host-runner/daemon.py     → systemd --user, выполняет только ~/.aag-host-runner/tools.json
   │ пишет <id>.json + <id>.log
   ▼
-/var/lib/9r-runner/out    → монтируется с хоста ~/.9r-host-runner/out (ro)
+/var/lib/aag-runner/out    → монтируется с хоста ~/.aag-host-runner/out (ro)
   │
   ▼
 Агент читает результат через hostrunner_status / hostrunner_tail
@@ -31,7 +31,7 @@ host-runner/daemon.py     → systemd --user, выполняет только ~/
 
 ## Что даём агенту
 
-После включения `NINEROUTER_HOST_RUNNER=1` в `session/new` добавляется stdio
+После включения `ACPAGENTER_HOST_RUNNER=1` в `session/new` добавляется stdio
 MCP‑сервер `hostrunner` с четырьмя инструментами:
 
 | Инструмент | Назначение |
@@ -83,9 +83,9 @@ MCP‑сервер `hostrunner` с четырьмя инструментами:
 ### 1. Каталоги очереди
 
 ```bash
-mkdir -p ~/.9r-host-runner/{in,out}
-chmod 700 ~/.9r-host-runner
-chmod 700 ~/.9r-host-runner/in ~/.9r-host-runner/out
+mkdir -p ~/.aag-host-runner/{in,out}
+chmod 700 ~/.aag-host-runner
+chmod 700 ~/.aag-host-runner/in ~/.aag-host-runner/out
 ```
 
 UID пользователя `node` в образе совпадает с UID хоста (1000), поэтому дополнительный
@@ -94,12 +94,12 @@ UID пользователя `node` в образе совпадает с UID х
 
 ### 2. Whitelist инструментов
 
-Whitelist живёт **на хосте**, в `~/.9r-host-runner/tools.json` — вне всех
+Whitelist живёт **на хосте**, в `~/.aag-host-runner/tools.json` — вне всех
 монтирований контейнера, чтобы агент не мог его переписать. Файл
 `host-runner/tools.json` в репозитории — только шаблон для первой установки:
 
 ```bash
-./host-runner/hostrunner-ctl init       # создаёт ~/.9r-host-runner/tools.json из шаблона
+./host-runner/hostrunner-ctl init       # создаёт ~/.aag-host-runner/tools.json из шаблона
 ./host-runner/hostrunner-ctl status     # что уже настроено
 ```
 
@@ -121,7 +121,7 @@ Whitelist живёт **на хосте**, в `~/.9r-host-runner/tools.json` — 
 | `docker_compose_build` | `docker-compose … build <service>` |
 | `docker_compose_up` | `docker-compose … up -d <service>` |
 | `docker_compose_restart` | `docker-compose … restart <service>` |
-| `docker_exec_read` | только read-only команды внутри `9router-acp-ui` / `koda-proxy` |
+| `docker_exec_read` | только read-only команды внутри `acp-agenter-acp-ui` / `koda-proxy` |
 | `docker_artisan_core` | allowlisted Artisan в сервисе `core` science-to-regions (`migrate`, `db:seed`, `--version`, …) |
 
 Compose-инструменты используют фиксированный набор `-f`-файлов (базовый VPN
@@ -133,7 +133,7 @@ compose + hostrunner + koda-proxy overlay); аргументом принима�
 исключение — узкий `docker_artisan_core`: только перечисленные команды Artisan
 в сервисе `core` (обёртка `docker-artisan-core.sh` без шелла).
 
-Живой whitelist лежит **на хосте** в `~/.9r-host-runner/tools.json` и не виден
+Живой whitelist лежит **на хосте** в `~/.aag-host-runner/tools.json` и не виден
 из контейнера. Демон теперь **сам восстанавливает** недостающие `docker_*`
 инструменты из шаблона `host-runner/tools.json`, который лежит рядом с его кодом:
 при старте, при изменении конфига по mtime и при изменении самого шаблона.
@@ -143,7 +143,7 @@ compose + hostrunner + koda-proxy overlay); аргументом принима�
 Чтобы подключить новую логику, **один раз** перезапустите сервис на хосте:
 
 ```bash
-systemctl --user restart 9r-host-runner
+systemctl --user restart aag-host-runner
 ```
 
 После этого пересборка контейнера с AcpAgenter больше не требует ручного
@@ -204,19 +204,19 @@ PROXY_HOST=0.0.0.0 PROXY_PORT=8888 node host-runner/koda-proxy.js
 
 ```bash
 mkdir -p ~/.config/systemd/user
-cp host-runner/systemd/9r-host-runner.service ~/.config/systemd/user/
+cp host-runner/systemd/aag-host-runner.service ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now 9r-host-runner
-systemctl --user status 9r-host-runner
-journalctl --user -u 9r-host-runner -f
+systemctl --user enable --now aag-host-runner
+systemctl --user status aag-host-runner
+journalctl --user -u aag-host-runner -f
 ```
 
 ### 4. Контейнер
 
 Используйте готовый overlay `host-runner/docker-compose.hostrunner.yml` — он
-добавляет env и два volume к уже существующему сервису **`9router-acp-ui`**
+добавляет env и два volume к уже существующему сервису **`acp-agenter-acp-ui`**
 (именно так он называется в `/home/maxim/vpn/docker-compose.yml`; старое имя
-`9router-acp` в оверлее создавало бы второй контейнер вместо патча).
+`acp-agenter-acp` в оверлее создавало бы второй контейнер вместо патча).
 
 Важно: существующие контейнеры/volume созданы под проектом `vpn`. Compose
 выводит имя проекта из каталога первого `-f` файла, поэтому без `-p vpn` он
@@ -232,15 +232,15 @@ cd /home/maxim/vpn
 docker-compose -p vpn \
   -f docker-compose.yml \
   -f docker-compose.vpn.yml \
-  -f /home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml \
-  up -d 9router-acp-ui
+  -f /home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-compose.hostrunner.yml \
+  up -d acp-agenter-acp-ui
 
 # канал Hysteria2 (singbox) — вместо второго файла:
 docker-compose -p vpn \
   -f docker-compose.yml \
   -f docker-compose.vpn-hiddify.yml \
-  -f /home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml \
-  up -d 9router-acp-ui
+  -f /home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-compose.hostrunner.yml \
+  up -d acp-agenter-acp-ui
 ```
 
 Overlay добавляется к любому каналу: он только включает stdio MCP-сервер и
@@ -252,16 +252,16 @@ Overlay content:
 
 ```yaml
 environment:
-  NINEROUTER_HOST_RUNNER: "1"
-  NINEROUTER_HOST_RUNNER_PLUGIN: /app/host-runner/plugin.mjs
-  HOST_RUNNER_IN_DIR: /var/lib/9r-runner/in
-  HOST_RUNNER_OUT_DIR: /var/lib/9r-runner/out
+  ACPAGENTER_HOST_RUNNER: "1"
+  ACPAGENTER_HOST_RUNNER_PLUGIN: /app/host-runner/plugin.mjs
+  HOST_RUNNER_IN_DIR: /var/lib/aag-runner/in
+  HOST_RUNNER_OUT_DIR: /var/lib/aag-runner/out
 volumes:
-  - /home/maxim/.9r-host-runner/in:/var/lib/9r-runner/in
-  - /home/maxim/.9r-host-runner/out:/var/lib/9r-runner/out:ro
+  - /home/maxim/.aag-host-runner/in:/var/lib/aag-runner/in
+  - /home/maxim/.aag-host-runner/out:/var/lib/aag-runner/out:ro
   # тот же каталог под хостовым путём — для ~/.codex/config.toml (см. ниже)
-  - /home/maxim/.9r-host-runner/in:/home/maxim/.9r-host-runner/in
-  - /home/maxim/.9r-host-runner/out:/home/maxim/.9r-host-runner/out:ro
+  - /home/maxim/.aag-host-runner/in:/home/maxim/.aag-host-runner/in
+  - /home/maxim/.aag-host-runner/out:/home/maxim/.aag-host-runner/out:ro
 ```
 
 ### 5. Доступ к браузерам Playwright на хосте
@@ -318,14 +318,14 @@ cd /home/maxim/vpn
 docker-compose -p vpn \
   -f docker-compose.yml \
   -f docker-compose.vpn.yml \
-  -f /home/maxim/Projects/personal-projects/9router-max-exp/host-runner/docker-compose.hostrunner.yml \
-  build 9router-acp-ui
+  -f /home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/docker-compose.hostrunner.yml \
+  build acp-agenter-acp-ui
 ```
 
 Проверка после сборки:
 
 ```bash
-docker run --rm vpn-9router-acp-ui:latest ls -l /app/host-runner/plugin.mjs
+docker run --rm vpn-acp-agenter-acp-ui:latest ls -l /app/host-runner/plugin.mjs
 ```
 
 Пересборка образа нужна только один раз; при смене VPN-канала она не требуется.
@@ -356,23 +356,23 @@ Fingerprint считается по `tool + args + cwd`, без wildcards, по�
 
 Как это устроено:
 
-1. Страница читает снапшот `~/.9r-host-runner/out/config.snapshot.json`
+1. Страница читает снапшот `~/.aag-host-runner/out/config.snapshot.json`
    (его публикует демон) — контейнеру файл конфига не нужен.
 2. При сохранении API локально сверяет пароль с bcrypt-хешем дашборда,
    считает `HMAC(K, ts ‖ configText)` и кладёт подписанное сообщение
    `in/<id>.config.json` в очередь.
 3. Демон проверяет подпись (`K` = PBKDF2-HMAC-SHA256 от пароля, соль из
    `auth.json`), валидирует конфиг и атомарно переписывает
-   `~/.9r-host-runner/tools.json`, затем публикует новый снапшот.
+   `~/.aag-host-runner/tools.json`, затем публикует новый снапшот.
 
 Агенту напрямую недоступны ни файл конфига, ни ключ: и `in/` (rw), и сам
-контейнер открыты агенту, а `~/.9r-host-runner/` целиком вне монтирований.
+контейнер открыты агенту, а `~/.aag-host-runner/` целиком вне монтирований.
 Подделать сообщение нельзя — без пароля оператора MAC не считается.
 
 ### Первый запуск
 
 ```bash
-./host-runner/hostrunner-ctl init            # шаблон → ~/.9r-host-runner/tools.json
+./host-runner/hostrunner-ctl init            # шаблон → ~/.aag-host-runner/tools.json
 ./host-runner/hostrunner-ctl set-password    # ключ из пароля дашборда → auth.json
 ```
 
@@ -403,10 +403,10 @@ Fingerprint считается по `tool + args + cwd`, без wildcards, по�
 
 ```bash
 codex mcp add hostrunner \
-  --env HOST_RUNNER_IN_DIR=/home/maxim/.9r-host-runner/in \
-  --env HOST_RUNNER_OUT_DIR=/home/maxim/.9r-host-runner/out \
+  --env HOST_RUNNER_IN_DIR=/home/maxim/.aag-host-runner/in \
+  --env HOST_RUNNER_OUT_DIR=/home/maxim/.aag-host-runner/out \
   -- /home/maxim/.nvm/versions/node/v24.19.0/bin/node \
-     /home/maxim/Projects/personal-projects/9router-max-exp/host-runner/plugin.mjs
+     /home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/plugin.mjs
 ```
 
 Проверить:
@@ -491,11 +491,11 @@ MCP-сервер прописывается в `~/.config/opencode/opencode.json
         "type": "local",
         "command": [
           "/home/maxim/.nvm/versions/node/v24.19.0/bin/node",
-          "/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/plugin.mjs"
+          "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/plugin.mjs"
         ],
         "environment": {
-          "HOST_RUNNER_IN_DIR": "/home/maxim/.9r-host-runner/in",
-          "HOST_RUNNER_OUT_DIR": "/home/maxim/.9r-host-runner/out"
+          "HOST_RUNNER_IN_DIR": "/home/maxim/.aag-host-runner/in",
+          "HOST_RUNNER_OUT_DIR": "/home/maxim/.aag-host-runner/out"
         }
       }
     }
@@ -511,16 +511,16 @@ MCP-сервер прописывается в `~/.config/opencode/opencode.json
 ## Devin
 
 Devin читает MCP-серверы из переменной окружения `DEVIN_MCP_SERVERS` (JSON).
-При запуске через 9router она выставляется автоматически (compose-оверлей
+При запуске через acp-agenter она выставляется автоматически (compose-оверлей
 `docker-compose.hostrunner.yml` уже содержит `DEVIN_MCP_SERVERS`). При ручном
 запуске devin на хосте:
 
 ```bash
-export DEVIN_MCP_SERVERS='{"hostrunner":{"command":"/home/maxim/.nvm/versions/node/v24.19.0/bin/node","args":["/home/maxim/Projects/personal-projects/9router-max-exp/host-runner/plugin.mjs"],"env":{"HOST_RUNNER_IN_DIR":"/home/maxim/.9r-host-runner/in","HOST_RUNNER_OUT_DIR":"/home/maxim/.9r-host-runner/out"}}}'
+export DEVIN_MCP_SERVERS='{"hostrunner":{"command":"/home/maxim/.nvm/versions/node/v24.19.0/bin/node","args":["/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/plugin.mjs"],"env":{"HOST_RUNNER_IN_DIR":"/home/maxim/.aag-host-runner/in","HOST_RUNNER_OUT_DIR":"/home/maxim/.aag-host-runner/out"}}}'
 devin
 ```
 
-Агенты, запущенные через 9router (ACP), получают hostrunner автоматически через
+Агенты, запущенные через acp-agenter (ACP), получают hostrunner автоматически через
 `buildMcpProxyTargets()` — никакой ручной настройки не требуется.
 
 Важные детали:
@@ -545,12 +545,12 @@ devin
 Можно проверить демона напрямую:
 
 ```bash
-cat > ~/.9r-host-runner/in/hr_smoke_1.request.json <<'JSON'
-{"id":"hr_smoke_1","tool":"e2e_playwright","cwd":"/home/maxim/Projects/personal-projects/9router-max-exp","args":["--list"],"timeoutMs":120000,"requester":"manual-smoke"}
+cat > ~/.aag-host-runner/in/hr_smoke_1.request.json <<'JSON'
+{"id":"hr_smoke_1","tool":"e2e_playwright","cwd":"/home/maxim/Projects/personal-projects/acp-agenter-max-exp","args":["--list"],"timeoutMs":120000,"requester":"manual-smoke"}
 JSON
 
-cat ~/.9r-host-runner/out/hr_smoke_1.json
-tail -20 ~/.9r-host-runner/out/hr_smoke_1.log
+cat ~/.aag-host-runner/out/hr_smoke_1.json
+tail -20 ~/.aag-host-runner/out/hr_smoke_1.log
 ```
 
 Если `e2e_playwright --list` требует установленный Playwright в проекте — это
@@ -561,7 +561,7 @@ tail -20 ~/.9r-host-runner/out/hr_smoke_1.log
 
 ## Аудит
 
-Каждое задание пишется в `~/.9r-host-runner/audit.jsonl`:
+Каждое задание пишется в `~/.aag-host-runner/audit.jsonl`:
 
 ```json
 {"ts":"2026-11-23T...","id":"hr_x","tool":"e2e_playwright","cwd":"...","requester":"acp:codex-acp","status":"failed","exitCode":1,"durationMs":4210}
@@ -597,17 +597,17 @@ tail -20 ~/.9r-host-runner/out/hr_smoke_1.log
 
 1. Добавьте запись в whitelist:
    - через веб-интерфейс `dashboard/host-runner` (с паролем дашборда), либо
-   - руками на хосте в `~/.9r-host-runner/tools.json`.
+   - руками на хосте в `~/.aag-host-runner/tools.json`.
    Репозиторный `host-runner/tools.json` — только шаблон для `hostrunner-ctl init`.
 2. Перезапуск демона не нужен: он перечитывает файл по mtime. Если демон
-   запущен со старым юнитом без watch — `systemctl --user restart 9r-host-runner`.
+   запущен со старым юнитом без watch — `systemctl --user restart aag-host-runner`.
 3. Пересобирать контейнер не нужно — whitelist живёт на хосте.
 4. Попросите агента использовать новое имя `tool` в `hostrunner_run`.
 
 Если инструмент требует переменных окружения, добавьте их либо в глобальный
 `envAllowlist`, либо в `env` конкретного инструмента. Не добавляйте секреты в
 шаблон `host-runner/tools.json` — он попадает в git; для секретов есть
-`~/.9r-host-runner/auth.json` (mode 600).
+`~/.aag-host-runner/auth.json` (mode 600).
 
 ### Инструмент `e2e_real`
 
@@ -624,7 +624,7 @@ shell и без аргументов от агента:
   "maxTimeoutMs": 1800000,
   "env": {
     "E2E_HOST_GATEWAY": "172.20.0.1",
-    "PLAYWRIGHT_BROWSERS_PATH": "/var/lib/docker/volumes/9router-acp-data/_data/ms-playwright"
+    "PLAYWRIGHT_BROWSERS_PATH": "/var/lib/docker/volumes/acp-agenter-acp-data/_data/ms-playwright"
   }
 }
 ```
@@ -692,7 +692,7 @@ SPA, миграций и итоговые коды HTTP-проверок. Пос
 ```bash
 python3 - <<'PY'
 import json, pathlib
-p = pathlib.Path.home() / '.9r-host-runner/tools.json'
+p = pathlib.Path.home() / '.aag-host-runner/tools.json'
 cfg = json.loads(p.read_text())
 cfg['tools']['e2e_stack_up'] = {
     'description': 'Bootstrap isolated science-to-regions E2E stack on the host',

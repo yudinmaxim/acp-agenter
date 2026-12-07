@@ -12,7 +12,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { EventEmitter } from "node:events";
 
-process.env.DATA_DIR = "/tmp/9r-usage-eligible-test";
+process.env.DATA_DIR = "/tmp/aag-usage-eligible-test";
 
 vi.mock("next/server", () => ({
   NextResponse: { json: (b, i) => new Response(JSON.stringify(b), { status: i?.status ?? 200, headers: { "content-type": "application/json" } }) },

@@ -21,7 +21,7 @@ description: Use when a task needs a command on the host — Docker, Compose, ho
 | `docker_compose_build` | `docker-compose … build <service>` |
 | `docker_compose_up` | `docker-compose … up -d <service>` |
 | `docker_compose_restart` | `docker-compose … restart <service>` |
-| `docker_exec_read` | read-only команды внутри `9router-acp-ui` / `koda-proxy` |
+| `docker_exec_read` | read-only команды внутри `acp-agenter-acp-ui` / `koda-proxy` |
 | `docker_artisan_core` | allowlisted Artisan внутри сервиса `core` dev-стека science-to-regions: `--version`, `migrate`, `migrate:status`, `db:seed`, `route:list`, `about` |
 | `e2e_stack_up` | поднять изолированный E2E-стек science-to-regions |
 | `e2e_real` | реальные E2E-тесты (Playwright) на хосте |
@@ -52,7 +52,7 @@ Compose-инструменты используют фиксированный �
 - Не обходи whitelist: произвольный `docker run`, монтирование хоста и запись
   в контейнеры через пул недоступны осознанно. `docker_exec_read` — только
   чтение (`printenv`, `ls`, `cat`, `grep`, `head`, `tail`, `stat`, `find`).
-- Переменные окружения демона задаются в `~/.9r-host-runner/tools.json`, не в
+- Переменные окружения демона задаются в `~/.aag-host-runner/tools.json`, не в
   argv. После изменения whitelist перезапусти демона или внеси инструмент
   через админку.
 - Не меняй `scripts/e2e-stack.sh` и `docker-compose.e2e.yml` без явной просьбы:

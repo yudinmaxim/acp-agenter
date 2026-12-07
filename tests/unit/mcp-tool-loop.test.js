@@ -30,7 +30,7 @@ describe("reading a provider response", () => {
   it("rebuilds a tool call that arrived split across SSE deltas", async () => {
     const frames = [
       'data: {"choices":[{"delta":{"content":"calling"}}]}',
-      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"mcp9r__probe__","arguments":"{\\"q\\":"}}]}}]}',
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"aag__probe__","arguments":"{\\"q\\":"}}]}}]}',
       'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"x\\"}"}}]}}]}',
       "data: [DONE]",
     ].join("\n\n");
@@ -41,7 +41,7 @@ describe("reading a provider response", () => {
     expect(read.message.tool_calls).toHaveLength(1);
     // The name and the arguments arrive in separate frames and must be joined,
     // not taken from whichever frame happened to carry them.
-    expect(read.message.tool_calls[0].function.name).toBe("mcp9r__probe__");
+    expect(read.message.tool_calls[0].function.name).toBe("aag__probe__");
     expect(parseToolArguments(read.message.tool_calls[0].function.arguments)).toEqual({ q: "x" });
   });
 
@@ -60,12 +60,12 @@ describe("deciding which calls are ours", () => {
   const message = {
     role: "assistant",
     tool_calls: [
-      { id: "call_1", type: "function", function: { name: "mcp9r__probe__search", arguments: "{}" } },
+      { id: "call_1", type: "function", function: { name: "aag__probe__search", arguments: "{}" } },
       { id: "call_2", type: "function", function: { name: "get_weather", arguments: "{}" } },
       { id: "call_3", type: "function", function: { name: "mcp__exa__web_search_exa", arguments: "{}" } },
     ],
   };
-  const owned = new Set(["mcp9r__probe__search"]);
+  const owned = new Set(["aag__probe__search"]);
 
   it("takes only the registry tools", () => {
     const picked = pickOwnedToolCalls(message, (n) => owned.has(n));
@@ -94,8 +94,8 @@ describe("tool arguments", () => {
 
 describe("folding results back into the history", () => {
   const calls = [
-    { id: "call_1", type: "function", function: { name: "mcp9r__probe__search", arguments: "{}" } },
-    { id: "call_2", type: "function", function: { name: "mcp9r__probe__search", arguments: "{}" } },
+    { id: "call_1", type: "function", function: { name: "aag__probe__search", arguments: "{}" } },
+    { id: "call_2", type: "function", function: { name: "aag__probe__search", arguments: "{}" } },
   ];
 
   it("adds an assistant turn plus one tool result per call", () => {

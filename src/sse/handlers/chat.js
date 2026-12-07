@@ -355,7 +355,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       // database itself, which is why this arrives as an argument.
       mcpProxyTargets: [
         ...(await buildMcpProxyTargets()),
-        // Built-in project memory — always present unless NINEROUTER_MEMORY_MCP
+        // Built-in project memory — always present unless ACPAGENTER_MEMORY_MCP
         // disables it; no projectRoot here, tools fall back to the 'project'
         // argument the agent supplies.
         ...[memoryMcpTarget()].filter(Boolean),

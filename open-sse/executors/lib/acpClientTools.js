@@ -172,7 +172,7 @@ export function cleanupToolCallSink(sink) {
  * @returns {{dir: string, sink: string, resultsFile: string}}
  */
 export function createClientToolState(resultMap = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "9router-acp-tools-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acp-agenter-acp-tools-"));
   const state = {
     dir,
     sink: path.join(dir, "calls.jsonl"),
@@ -421,7 +421,7 @@ export function clientToolDeclarations(tools, prefix = "") {
 export function buildClientToolsMcp(tools, resultMap, options = {}) {
   const {
     prefix = "",
-    scriptFile = "9router-acp-client-tools.mjs",
+    scriptFile = "acp-agenter-acp-client-tools.mjs",
     sink = "",
     resultsFile = "",
     envAsObject = false,

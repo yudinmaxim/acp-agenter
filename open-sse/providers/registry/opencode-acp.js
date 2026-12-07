@@ -7,9 +7,9 @@
  *
  * ## Loop guard
  *
- * A user's opencode config usually points back at 9router, so opencode's own model
+ * A user's opencode config usually points back at acp-agenter, so opencode's own model
  * catalog contains entries like `nine-router/oc/space-bunny-free`. Registering this
- * provider means 9router spawns opencode, which would then call 9router again. The
+ * provider means acp-agenter spawns opencode, which would then call acp-agenter again. The
  * executor filters those ids out via `isSelfRouted` and refuses to select them; the
  * `models` list below mirrors that filtering. Changing opencode's default model to
  * point somewhere else removes the entries rather than the guard — the guard stays.
@@ -38,7 +38,7 @@ export default {
     website: "https://opencode.ai",
     notice: {
       signupUrl: "https://opencode.ai",
-      text: "Install `opencode` and run `opencode auth login`. 9router then drives it over ACP; override the binary path with CLI_OPENCODE_BIN.",
+      text: "Install `opencode` and run `opencode auth login`. acp-agenter then drives it over ACP; override the binary path with CLI_OPENCODE_BIN.",
     },
   },
   category: "free",

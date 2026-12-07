@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import { DATA_DIR } from "@/lib/dataDir";
 
 const KEY_FILE = path.join(DATA_DIR, "mcp-proxy-key");
-const HEADER = "x-9r-mcp-key";
+const HEADER = "x-aag-mcp-key";
 
 let cached = null;
 

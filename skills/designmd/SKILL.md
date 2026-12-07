@@ -37,4 +37,4 @@ Tokens are normative. Prefer an exact token over a prose interpretation when the
 
 ## Completion note
 
-When this skill is active, 9Router prefixes the first visible ACP response with a skill receipt. In your summary, identify the `DESIGN.md` file used or state that none was found, describe which design rules shaped the change, and report whether the CLI validator ran.
+When this skill is active, AcpAgenter prefixes the first visible ACP response with a skill receipt. In your summary, identify the `DESIGN.md` file used or state that none was found, describe which design rules shaped the change, and report whether the CLI validator ran.

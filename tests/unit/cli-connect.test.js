@@ -1,4 +1,4 @@
-// `9router connect` — arg parsing, URL/cookie helpers and per-tool config writers.
+// `acp-agenter connect` — arg parsing, URL/cookie helpers and per-tool config writers.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -69,7 +69,7 @@ describe("connect helpers", () => {
 describe("connect tool writers", () => {
   let home;
   beforeEach(() => {
-    home = fs.mkdtempSync(path.join(os.tmpdir(), "9r-connect-"));
+    home = fs.mkdtempSync(path.join(os.tmpdir(), "aag-connect-"));
     vi.spyOn(os, "homedir").mockReturnValue(home);
     vi.stubEnv("XDG_CONFIG_HOME", "");
   });
@@ -93,7 +93,7 @@ describe("connect tool writers", () => {
     }
   });
 
-  it("claude merges env and keeps unrelated settings; reset removes only 9router keys", async () => {
+  it("claude merges env and keeps unrelated settings; reset removes only acp-agenter keys", async () => {
     const f = path.join(home, ".claude", "settings.json");
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, JSON.stringify({ theme: "dark", env: { KEEP: "1" } }));
@@ -101,7 +101,7 @@ describe("connect tool writers", () => {
     const cfg = readJson(f);
     expect(cfg.theme).toBe("dark");
     expect(cfg.env).toMatchObject({ KEEP: "1", ANTHROPIC_BASE_URL: "http://gw.test:20128/v1", ANTHROPIC_AUTH_TOKEN: CTX.apiKey });
-    expect(fs.existsSync(`${f}.bak-9router`)).toBe(true);
+    expect(fs.existsSync(`${f}.bak-acp-agenter`)).toBe(true);
     await tool("claude").reset();
     expect(readJson(f)).toEqual({ theme: "dark", hasCompletedOnboarding: true, env: { KEEP: "1" } });
   });
@@ -112,48 +112,48 @@ describe("connect tool writers", () => {
     fs.writeFileSync(f, '[mcp_servers.x]\ncommand = "foo"\n');
     await tool("codex").apply(CTX);
     const text = fs.readFileSync(f, "utf8");
-    expect(text).toContain('model_provider = "9router"');
+    expect(text).toContain('model_provider = "acp-agenter"');
     expect(text).toContain("[mcp_servers.x]");
     await tool("codex").reset();
     const after = fs.readFileSync(f, "utf8");
     expect(after).toContain("[mcp_servers.x]");
-    expect(after).not.toMatch(/9router|model_providers|\[agents\]/);
+    expect(after).not.toMatch(/acp-agenter|model_providers|\[agents\]/);
   });
 
-  it("droid keeps user models and puts 9router first", async () => {
+  it("droid keeps user models and puts acp-agenter first", async () => {
     const f = path.join(home, ".factory", "settings.json");
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, JSON.stringify({ customModels: [{ id: "mine", model: "m" }] }));
     await tool("droid").apply(CTX);
-    expect(readJson(f).customModels.map((m) => m.id)).toEqual(["custom:9Router-0", "mine"]);
+    expect(readJson(f).customModels.map((m) => m.id)).toEqual(["custom:AcpAgenter-0", "mine"]);
     await tool("droid").reset();
     expect(readJson(f).customModels.map((m) => m.id)).toEqual(["mine"]);
   });
 
-  it("serverModel extractors read only 9router-owned model ids", async () => {
-    expect(await tool("codex").serverModel({ config: 'model = "a"\nmodel_provider = "9router"\n' })).toBe("a");
+  it("serverModel extractors read only acp-agenter-owned model ids", async () => {
+    expect(await tool("codex").serverModel({ config: 'model = "a"\nmodel_provider = "acp-agenter"\n' })).toBe("a");
     // A model belonging to another provider is not ours to inherit.
     expect(await tool("codex").serverModel({ config: 'model = "gpt-6"\nmodel_provider = "openai"\n' })).toBeNull();
     expect(await tool("codex").serverModel({ config: null })).toBeNull();
-    expect(tool("opencode").serverModel({ config: { model: "9router/b" } })).toBe("b");
+    expect(tool("opencode").serverModel({ config: { model: "acp-agenter/b" } })).toBe("b");
     expect(tool("opencode").serverModel({ config: { model: "anthropic/c" } })).toBeNull();
     expect(tool("droid").serverModel({ settings: { customModels: [{ id: "x", model: "n" }] } })).toBeNull();
-    expect(tool("crush").serverModel({ config: { providers: { "9router": { models: [{ id: "d" }] } } } })).toBe("d");
+    expect(tool("crush").serverModel({ config: { providers: { "acp-agenter": { models: [{ id: "d" }] } } } })).toBe("d");
     expect(tool("cline").serverModel({ settings: { actModeApiProvider: "cline", openAiModelId: "e" } })).toBeNull();
     expect(tool("kilo").serverModel).toBeUndefined();
-    expect(tool("pi").serverModel({ config: { providers: { "9router": { models: [{ id: "f" }] } } } })).toBe("f");
+    expect(tool("pi").serverModel({ config: { providers: { "acp-agenter": { models: [{ id: "f" }] } } } })).toBe("f");
     expect(tool("pi").serverModel({ config: { providers: { other: { models: [{ id: "f" }] } } } })).toBeNull();
   });
 
-  it("pi keeps other providers and writes the 9router model list", async () => {
+  it("pi keeps other providers and writes the acp-agenter model list", async () => {
     const f = path.join(home, ".pi", "agent", "models.json");
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, JSON.stringify({ providers: { mine: { baseUrl: "http://x" } } }));
     await tool("pi").apply(CTX);
     const p = readJson(f).providers;
     expect(p.mine).toEqual({ baseUrl: "http://x" });
-    expect(p["9router"]).toMatchObject({ baseUrl: "http://gw.test:20128/v1", apiKey: CTX.apiKey, api: "openai-completions" });
-    expect(p["9router"].models.map((m) => m.id)).toEqual([CTX.model]);
+    expect(p["acp-agenter"]).toMatchObject({ baseUrl: "http://gw.test:20128/v1", apiKey: CTX.apiKey, api: "openai-completions" });
+    expect(p["acp-agenter"].models.map((m) => m.id)).toEqual([CTX.model]);
     await tool("pi").reset();
     expect(readJson(f)).toEqual({ providers: { mine: { baseUrl: "http://x" } } });
   });
@@ -172,11 +172,11 @@ describe("connect tool writers", () => {
     await tool("omp").apply(CTX);
     const text = fs.readFileSync(f, "utf8");
     expect(text).toContain("theme: dark");
-    expect(text).toMatch(/9router:\n\s+baseUrl: http:\/\/gw\.test:20128\/v1/);
+    expect(text).toMatch(/acp-agenter:\n\s+baseUrl: http:\/\/gw\.test:20128\/v1/);
     expect(text).toMatch(/discovery:\n\s+type: proxy/);
     await tool("omp").reset();
     const after = fs.readFileSync(f, "utf8");
-    expect(after).not.toContain("9router");
+    expect(after).not.toContain("acp-agenter");
     expect(after).toContain("mine:");
     expect(after).toContain("theme: dark");
   });
@@ -192,7 +192,7 @@ describe("connect tool writers", () => {
 describe("connect run()", () => {
   let home;
   beforeEach(() => {
-    home = fs.mkdtempSync(path.join(os.tmpdir(), "9r-connect-run-"));
+    home = fs.mkdtempSync(path.join(os.tmpdir(), "aag-connect-run-"));
     vi.spyOn(os, "homedir").mockReturnValue(home);
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
@@ -228,7 +228,7 @@ describe("connect run()", () => {
         } } });
       }
       if (u.endsWith("/api/cli-tools/opencode-settings")) {
-        return json({ installed: true, config: { model: "9router/srv/default", provider: { "9router": { options: { apiKey: SERVER_KEY } } } } });
+        return json({ installed: true, config: { model: "acp-agenter/srv/default", provider: { "acp-agenter": { options: { apiKey: SERVER_KEY } } } } });
       }
       if (u.endsWith("/v1/models")) return json({ data: [{ id: "srv/opus" }, { id: "srv/sonnet" }, { id: "srv/default" }] });
       return json({});
@@ -245,7 +245,7 @@ describe("connect run()", () => {
     // Tiers the server leaves unset stay unset — no invented model id.
     expect(env).not.toHaveProperty("ANTHROPIC_DEFAULT_HAIKU_MODEL");
     expect(env).not.toHaveProperty("ANTHROPIC_DEFAULT_FABLE_MODEL");
-    expect(readJson(path.join(home, ".config", "opencode", "opencode.json")).model).toBe("9router/srv/default");
+    expect(readJson(path.join(home, ".config", "opencode", "opencode.json")).model).toBe("acp-agenter/srv/default");
 
     // The server's own key and loopback base URL must not leak into our config.
     const written = fs.readFileSync(path.join(home, ".claude", "settings.json"), "utf8");
@@ -277,10 +277,10 @@ describe("connect run()", () => {
       const u = String(url);
       // Server-side configs also hold the server's key — must be ignored.
       if (u.endsWith("/api/cli-tools/codex-settings")) {
-        return json({ installed: true, config: `model = "srv/codex"\nmodel_provider = "9router"\n[model_providers.9router]\nhttp_headers = { Authorization = "Bearer ${SERVER_KEY}" }\n` });
+        return json({ installed: true, config: `model = "srv/codex"\nmodel_provider = "acp-agenter"\n[model_providers.acp-agenter]\nhttp_headers = { Authorization = "Bearer ${SERVER_KEY}" }\n` });
       }
       if (u.endsWith("/api/cli-tools/droid-settings")) {
-        return json({ installed: true, settings: { customModels: [{ id: "mine", model: "x" }, { id: "custom:9Router-0", model: "srv/droid", apiKey: SERVER_KEY }] } });
+        return json({ installed: true, settings: { customModels: [{ id: "mine", model: "x" }, { id: "custom:AcpAgenter-0", model: "srv/droid", apiKey: SERVER_KEY }] } });
       }
       if (u.endsWith("/api/cli-tools/cline-settings")) {
         return json({ installed: true, settings: { actModeApiProvider: "openai", openAiModelId: "srv/cline" } });
@@ -295,7 +295,7 @@ describe("connect run()", () => {
     expect(readJson(path.join(home, ".factory", "settings.json")).customModels[0].model).toBe("srv/droid");
     expect(readJson(path.join(home, ".cline", "data", "globalState.json")).openAiModelId).toBe("srv/cline");
     // crush (not installed on server) and kilo (no model exposed) fall back to OpenCode's model.
-    expect(readJson(path.join(home, ".config", "crush", "crush.json")).providers["9router"].models[0].id).toBe("srv/default");
+    expect(readJson(path.join(home, ".config", "crush", "crush.json")).providers["acp-agenter"].models[0].id).toBe("srv/default");
     expect(readJson(path.join(home, ".local", "share", "kilo", "auth.json"))["openai-compatible"].model).toBe("srv/default");
 
     for (const f of [
@@ -320,7 +320,7 @@ describe("connect run()", () => {
   it("--model overrides every non-Claude tool's server value", async () => {
     mockServer();
     await connect.run(["http://gw.test", "--password", "x", "--tools", "opencode,kilo", "--model", "mine/all"]);
-    expect(readJson(path.join(home, ".config", "opencode", "opencode.json")).model).toBe("9router/mine/all");
+    expect(readJson(path.join(home, ".config", "opencode", "opencode.json")).model).toBe("acp-agenter/mine/all");
     expect(readJson(path.join(home, ".local", "share", "kilo", "auth.json"))["openai-compatible"].model).toBe("mine/all");
   });
 
@@ -361,7 +361,7 @@ describe("connect run()", () => {
     expect(console.log.mock.calls.map((c) => c[0]).some((l) => String(l).includes("skipped"))).toBe(true);
     // ...unless the user says which model to use.
     expect(await connect.run(["http://gw.test", "--password", "x", "--tools", "opencode", "--model", "mine/m"])).toBe(0);
-    expect(readJson(path.join(home, ".config", "opencode", "opencode.json")).model).toBe("9router/mine/m");
+    expect(readJson(path.join(home, ".config", "opencode", "opencode.json")).model).toBe("acp-agenter/mine/m");
   });
 
   // savedEnvPath() reads %APPDATA% on Windows, not homedir(), so point both at
@@ -371,8 +371,8 @@ describe("connect run()", () => {
     vi.stubEnv("APPDATA", path.join(home, "AppData", "Roaming"));
   };
   const expectedEnvPath = () => (process.platform === "win32"
-    ? path.join(home, "AppData", "Roaming", "9router", "connect.env")
-    : path.join(home, ".9router", "connect.env"));
+    ? path.join(home, "AppData", "Roaming", "acp-agenter", "connect.env")
+    : path.join(home, ".acp-agenter", "connect.env"));
 
   it("--save stores the password (mode 600) bound to the server, and later runs reuse it", async () => {
     isolateDataDir();

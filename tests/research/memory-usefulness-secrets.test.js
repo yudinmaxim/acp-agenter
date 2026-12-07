@@ -7,7 +7,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "9r-mem-"));
+process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "aag-mem-"));
 
 let createAcpServer, buildServer, makeChild, req, extractPrefix, extractUserText, CWD;
 let getAcpDialogueById, getAdapter;
@@ -36,7 +36,7 @@ const CARDS = [
   { id: 3, kind: "decision", title: "history cap", content: "dialogue.history ограничена 200 записями; replay окно — 40 записей / 24000 символов; записи режутся до 8000." },
   { id: 4, kind: "command", title: "tests", content: "Тесты: cd tests && npm install && npx vitest run. Baseline-гейт: tests/__baseline__/verify-no-regression.mjs." },
   { id: 5, kind: "fact", title: "acp awareness", content: "awareness — индекс в history, не revision. При splice индексы сдвигаются вручную." },
-  { id: 6, kind: "gotcha", title: "acp permissions", content: "ACP-агент спрашивает разрешение на каждый tool call; политика по action×scope, header x-9router-acp-permissions." },
+  { id: 6, kind: "gotcha", title: "acp permissions", content: "ACP-агент спрашивает разрешение на каждый tool call; политика по action×scope, header x-acp-agenter-acp-permissions." },
   { id: 7, kind: "fact", title: "providers", content: "40+ провайдеров через open-sse; переводчик пивотит через OpenAI-формат; direct routes для хрупких пар." },
   { id: 8, kind: "decision", title: "no cheap consolidation", content: "Модель консолидации памяти — только лучшая доступная; экономия частотой (debounce), не качеством." },
 ];

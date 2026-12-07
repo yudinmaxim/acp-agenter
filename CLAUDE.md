@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-9Router (`9router-app`) — a local AI routing gateway + Next.js dashboard. It exposes one OpenAI-compatible endpoint (`/v1/*`) and routes traffic across 40+ upstream providers with format translation, model-combo fallback, multi-account fallback, OAuth/API-key credential management, token refresh, quota/usage tracking, and optional cloud sync.
+AcpAgenter (`acp-agenter-app`) — a local AI routing gateway + Next.js dashboard. It exposes one OpenAI-compatible endpoint (`/v1/*`) and routes traffic across 40+ upstream providers with format translation, model-combo fallback, multi-account fallback, OAuth/API-key credential management, token refresh, quota/usage tracking, and optional cloud sync.
 
 Two published artifacts live in this one repo:
-- The **dashboard + gateway** (root `package.json`, `9router-app`) — the Next.js server that does the actual routing.
-- The **CLI launcher** (`cli/`, published to npm as `9router`) — a separate package that installs/starts the server and manages the tray. It has its own `package.json`, version, and build.
+- The **dashboard + gateway** (root `package.json`, `acp-agenter-app`) — the Next.js server that does the actual routing.
+- The **CLI launcher** (`cli/`, published to npm as `acp-agenter`) — a separate package that installs/starts the server and manages the tray. It has its own `package.json`, version, and build.
 
 The code lives in `src/` (Next.js app + dashboard/compat APIs), `open-sse/` (the provider-agnostic routing/translation engine), `cli/` (the launcher package), and `tests/`.
 
@@ -43,8 +43,8 @@ npx vitest run unit/capabilities.test.js   # single file (path relative to tests
 > **The suite is NOT expected to be all-green on a plain checkout.** ~3433 pass, 88 fail, 100 skipped. Judge regressions with `tests/__baseline__/verify-no-regression.mjs`, not a raw run.
 >
 > ```bash
-> npx vitest run --reporter=json --outputFile=/tmp/9r-results.json   # the gate needs the JSON report
-> node __baseline__/verify-no-regression.mjs /tmp/9r-results.json       # exit 1 on regression
+> npx vitest run --reporter=json --outputFile=/tmp/aag-results.json   # the gate needs the JSON report
+> node __baseline__/verify-no-regression.mjs /tmp/aag-results.json       # exit 1 on regression
 > ```
 >
 > The gate diffs against `tests/__baseline__/known-fails.txt` — **94 entries** (88 failed assertions + 6 suites that fail to collect). A collect-failure counts as one failure under the suite name, so a broken import surfaces instead of vanishing; a suite yielding *zero* assertions used to be skipped outright, which hid real breakage.
@@ -84,9 +84,9 @@ Two authoritative docs already exist — read them before working in these areas
 - Add a provider: copy `providers/REGISTRY_TEMPLATE.js`, add models to `config/providerModels.js`. Only add an executor for non-OpenAI-compatible upstreams.
 
 ### ACP agent permissions (`open-sse/executors/lib/acpPermissions.js`)
-A CLI agent driven over ACP (`cursor-acp`, `opencode-acp`, `omp-acp`, `codex-acp`) asks the client before every tool — including reads — and **blocks the turn until answered**. 9router is headless, so it answers from policy instead of blanket-approving.
+A CLI agent driven over ACP (`cursor-acp`, `opencode-acp`, `omp-acp`, `codex-acp`) asks the client before every tool — including reads — and **blocks the turn until answered**. acp-agenter is headless, so it answers from policy instead of blanket-approving.
 - Policy is per **action** (`read, search, edit, move, delete, execute, fetch, other`) × **scope** (inside/outside the agent's working directory), values `always` / `once` / `deny`. Default is permissive; tighten it in the dashboard at `/dashboard/acp-permissions` or per provider on its page.
-- A request may override for one call via the `x-9router-acp-permissions` header or `metadata.acp_permissions` in the body — that is the "allow it for this session" path, since an ACP session is one request.
+- A request may override for one call via the `x-acp-agenter-acp-permissions` header or `metadata.acp_permissions` in the body — that is the "allow it for this session" path, since an ACP session is one request.
 - Two things that look wrong but are not: the permission request reports `kind: "other"` for **every** action, so the real kind is recovered from the preceding `tool_call` notification via `toolCallId`; and refusing is safe — the agent marks the tool failed and ends the turn, it does not retry elsewhere.
 - **Every** request must be answered, including ones with no recognisable option (cancel those). An unanswered request is a hang with no error, which is worse than a refusal.
 - Settings live in the `settings` blob (`acpPermissions`, `acpPermissionsByProvider`) and reach the engine as an `execute()` argument — `open-sse` never touches the database.
@@ -94,8 +94,8 @@ A CLI agent driven over ACP (`cursor-acp`, `opencode-acp`, `omp-acp`, `codex-acp
 ### Persistence — IMPORTANT (ARCHITECTURE.md is stale here)
 State is **no longer `db.json`**. It's a SQLite layer under `src/lib/db/` with an adapter fallback chain (`driver.js`): `bun:sqlite` → `better-sqlite3` (optional native dep) → `node:sqlite` (Node ≥22.5) → `sql.js` (pure-JS fallback, always works). `better-sqlite3` is deliberately in `optionalDependencies` so install never fails without build tools.
 - `src/lib/localDb.js` is a **backward-compat shim** re-exporting `src/lib/db/index.js`. New code should import from `@/lib/db/index.js`; per-entity logic lives in `src/lib/db/repos/*`. Schema/migrations in `src/lib/db/migrations/`.
-- DB file location resolves via `src/lib/db/paths.js` (`DATA_DIR`, else `~/.9router/`).
-- Usage/logs (`src/lib/usageDb.js`, `usage.json` + `log.txt`) still live under `~/.9router` and do **not** follow `DATA_DIR`.
+- DB file location resolves via `src/lib/db/paths.js` (`DATA_DIR`, else `~/.acp-agenter/`).
+- Usage/logs (`src/lib/usageDb.js`, `usage.json` + `log.txt`) still live under `~/.acp-agenter` and do **not** follow `DATA_DIR`.
 
 ### RTK token saver (`open-sse/rtk/`)
 Pre-translate hooks that compress `tool_result` content in-place to cut tokens. **Fail-open**: any error returns null and leaves the body untouched — never throw out of them. Skips `is_error`/`status:"error"` results to preserve traces.

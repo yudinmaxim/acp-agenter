@@ -13,10 +13,10 @@
  * A well-known global key is shared by every copy in the same process.
  *
  * Global-key collision risk is the same one `process.env` carries: the key is
- * namespaced to 9router and only written by these exported functions.
+ * namespaced to acp-agenter and only written by these exported functions.
  */
 
-const STORE_KEY = "__9routerDisabledProviders";
+const STORE_KEY = "__acp-agenterDisabledProviders";
 
 /**
  * Return the process-wide disabled-provider set, creating it on first use.

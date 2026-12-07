@@ -10,7 +10,7 @@
  *
  * So the adapter is resolved, and installed if needed, the same way the tray and
  * the SQLite engine are: into <DATA_DIR>/acp-agents/<slug>, user-writable, so a
- * global `npm i -g 9router` never has to replace files under a locked install
+ * global `npm i -g acp-agenter` never has to replace files under a locked install
  * directory.
  *
  * Resolution order:
@@ -171,7 +171,7 @@ function runInstall(providerId) {
     fs.writeFileSync(
       pkgPath,
       JSON.stringify(
-        { name: `9router-acp-agent-${def.slug}`, version: "1.0.0", private: true },
+        { name: `acp-agenter-acp-agent-${def.slug}`, version: "1.0.0", private: true },
         null,
         2
       )

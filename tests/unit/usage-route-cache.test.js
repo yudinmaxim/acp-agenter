@@ -12,7 +12,7 @@
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
-process.env.DATA_DIR = "/tmp/9r-usage-cache-test";
+process.env.DATA_DIR = "/tmp/aag-usage-cache-test";
 
 vi.mock("next/server", () => ({ NextResponse: { json: (b, i) => Response.json(b, i) } }));
 
@@ -42,7 +42,7 @@ async function seed(provider = "claude") {
 beforeEach(async () => {
   await runMigrationOnce(await getAdapter());
   (await getAdapter()).run("DELETE FROM providerConnections");
-  globalThis.__n9routerUsageCache?.clear();
+  globalThis.__nacp-agenterUsageCache?.clear();
   usageState.calls = 0;
   usageState.fail = false;
   usageState.value = { quotas: [{ name: "Weekly", remainingPercentage: 55 }] };

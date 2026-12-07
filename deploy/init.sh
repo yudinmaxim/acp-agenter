@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Генерирует docker-compose.yml + .env для развёртывания 9router с
+# Генерирует docker-compose.yml + .env для развёртывания acp-agenter с
 # ACP-агентами в общем netns с вашим VPN-контейнером (gluetun).
 #
 # Использование:
 #   ./deploy/init.sh [REPO_DIR] [OUT_DIR]
 #
-#   REPO_DIR — чекаут 9router-max-exp (default: репозиторий этого скрипта)
-#   OUT_DIR  — куда писать compose (default: ~/9router-vpn)
+#   REPO_DIR — чекаут acp-agenter-max-exp (default: репозиторий этого скрипта)
+#   OUT_DIR  — куда писать compose (default: ~/acp-agenter-vpn)
 #
 # Переменные окружения:
 #   PORT=20130            порт, который опубликует ваш VPN-контейнер
@@ -21,11 +21,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${1:-$SCRIPT_DIR/..}" && pwd)"
-OUT_DIR="$(mkdir -p "${2:-$HOME/9router-vpn}" && cd "${2:-$HOME/9router-vpn}" && pwd)"
+OUT_DIR="$(mkdir -p "${2:-$HOME/acp-agenter-vpn}" && cd "${2:-$HOME/acp-agenter-vpn}" && pwd)"
 PORT="${PORT:-20130}"
 AGENTS="${AGENTS:-codex-acp,opencode-acp}"
 PROJECTS_DIR="${PROJECTS_DIR:-$HOME/Projects}"
-IMAGE="vpn-9router-acp-ui:latest"
+IMAGE="vpn-acp-agenter-acp-ui:latest"
 
 [ -f "$REPO_DIR/Dockerfile" ] || { echo "error: $REPO_DIR/Dockerfile not found" >&2; exit 1; }
 [ -d "$PROJECTS_DIR" ] || echo "warn: PROJECTS_DIR $PROJECTS_DIR does not exist — agents will see an empty dir" >&2
@@ -47,7 +47,7 @@ mount() {
 has_agent() { [[ ",$AGENTS," == *",$1,"* ]]; }
 
 # Базовое
-volumes+=("      - 9router-acp-data:/app/data")
+volumes+=("      - acp-agenter-acp-data:/app/data")
 mount "$PROJECTS_DIR" "$PROJECTS_DIR"
 
 # codex
@@ -124,7 +124,7 @@ cat > "$OUT_DIR/docker-compose.yml" <<EOF
 # VPN-сервис (gluetun) сюда НЕ входит — добавьте свой файлом:
 #   docker compose -f docker-compose.yml -f /path/to/vpn.yml up -d
 services:
-  9router-acp-ui:
+  acp-agenter-acp-ui:
     build:
       context: $REPO_DIR
       dockerfile: $REPO_DIR/Dockerfile
@@ -132,7 +132,7 @@ services:
         NODE_IMAGE: node:22-bookworm-slim
         APP_VERSION: vpn-agents
     image: $IMAGE
-    container_name: 9router-acp-ui
+    container_name: acp-agenter-acp-ui
     security_opt:
       - seccomp=unconfined
     network_mode: "service:gluetun"
@@ -157,7 +157,7 @@ services:
       PIP_USER: "1"
       PIP_BREAK_SYSTEM_PACKAGES: "1"
       NPM_CONFIG_PREFIX: /app/data/npm-global
-      NINEROUTER_TRUSTED_PEERS: "172.20.0.1"
+      ACPAGENTER_TRUSTED_PEERS: "172.20.0.1"
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: safe.directory
       GIT_CONFIG_VALUE_0: "*"
@@ -165,8 +165,8 @@ services:
 $(printf '%s\n' "${volumes[@]}")
 
 volumes:
-  9router-acp-data:
-    name: 9router-acp-data
+  acp-agenter-acp-data:
+    name: acp-agenter-acp-data
 EOF
 
 cat <<EOF

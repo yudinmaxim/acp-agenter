@@ -11,16 +11,16 @@
 #     -f docker-compose.vpn.yml \
 #     -f /home/maxim/Projects/.../host-runner/docker-compose.hostrunner.yml \
 #     -f /home/maxim/Projects/.../host-runner/docker-compose.koda-proxy.yml \
-#     up -d 9router-acp-ui koda-proxy
+#     up -d acp-agenter-acp-ui koda-proxy
 #
-# KODA_PROXY is injected automatically via the 9router-acp-ui environment
+# KODA_PROXY is injected automatically via the acp-agenter-acp-ui environment
 # below — no manual UI configuration needed.
 #
 # The proxy listens on port 8888 inside the Docker network (not on the host).
 services:
   # Inject KODA_PROXY into the main container so the koda-acp executor
   # automatically passes --proxy to the koda CLI.
-  9router-acp-ui:
+  acp-agenter-acp-ui:
     environment:
       # No proxy env by design: providers connect directly unless the operator
       # sets a proxy URL in their dashboard card. For Koda, set
@@ -45,7 +45,7 @@ services:
       PROXY_HOST: "0.0.0.0"
       PROXY_PORT: "8888"
     volumes:
-      - /home/maxim/Projects/personal-projects/9router-max-exp/host-runner/koda-proxy.js:/app/koda-proxy.js:ro
+      - /home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/koda-proxy.js:/app/koda-proxy.js:ro
     ports:
       # Optional: expose on host for debugging. Remove if not needed.
       - "127.0.0.1:8888:8888"

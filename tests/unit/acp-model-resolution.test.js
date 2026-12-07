@@ -33,7 +33,7 @@ const OPENCODE_SESSION_NEW = {
       options: [
         { value: "opencode/big-pickle", name: "OpenCode/Big Pickle" },
         { value: "opencode/space-bunny-free", name: "OpenCode/Space Bunny Free" },
-        { value: "nine-router/oc/space-bunny-free", name: "9Router/space-bunny-free (oc)" },
+        { value: "nine-router/oc/space-bunny-free", name: "AcpAgenter/space-bunny-free (oc)" },
       ],
     },
   ],
@@ -54,7 +54,7 @@ const OMP_SESSION_NEW = {
       type: "select",
       category: "model",
       currentValue: "nine-router/oc-robust",
-      options: [{ value: "nine-router/oc-robust", name: "OC Robust (9router fallback combo)" }],
+      options: [{ value: "nine-router/oc-robust", name: "OC Robust (acp-agenter fallback combo)" }],
     },
   ],
 };
@@ -101,7 +101,7 @@ describe("resolveAgentModelId", () => {
     expect(resolved).toBe("opencode/space-bunny-free");
   });
 
-  it("never returns a self-routed id, so the agent cannot call back into 9router", () => {
+  it("never returns a self-routed id, so the agent cannot call back into acp-agenter", () => {
     const catalog = collectModelCatalog(OPENCODE_SESSION_NEW);
     // Nothing matches, and the CLI's current model points back at the gateway.
     const resolved = resolveAgentModelId("totally-unknown-model", catalog, "nine-router/oc/space-bunny-free");
@@ -112,7 +112,7 @@ describe("resolveAgentModelId", () => {
   it("echoes the request rather than a self-routed id when nothing is usable", () => {
     const catalog = collectModelCatalog(OMP_SESSION_NEW);
     const resolved = resolveAgentModelId("anything", catalog, "nine-router/oc-robust");
-    // omp exposes only a 9router combo, so there is nothing safe to select.
+    // omp exposes only a acp-agenter combo, so there is nothing safe to select.
     // Returning the requested name gets a clear "-32602 model not found" from
     // the agent; returning the combo would call back into this gateway.
     expect(resolved).toBe("anything");

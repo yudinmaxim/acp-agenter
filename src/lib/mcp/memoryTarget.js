@@ -15,7 +15,7 @@ export const MEMORY_MCP_PROXY_ID = "memory";
 
 function envDisabled() {
   return ["0", "false", "off", "no"].includes(
-    String(process.env.NINEROUTER_MEMORY_MCP || "").trim().toLowerCase()
+    String(process.env.ACPAGENTER_MEMORY_MCP ?? process.env.NINEROUTER_MEMORY_MCP ?? "").trim().toLowerCase()
   );
 }
 

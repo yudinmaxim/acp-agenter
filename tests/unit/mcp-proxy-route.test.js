@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { createServer } from "node:http";
 
-process.env.DATA_DIR = "/tmp/9r-mcp-proxy-test";
+process.env.DATA_DIR = "/tmp/aag-mcp-proxy-test";
 
 const { POST: createRoute } = await import("@/app/api/mcp-servers/route");
 const proxy = await import("@/app/api/mcp-proxy/[id]/route");

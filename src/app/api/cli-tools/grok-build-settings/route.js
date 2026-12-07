@@ -71,7 +71,7 @@ const normalizeSubagentModels = (value) => {
   return result;
 };
 
-const has9RouterConfig = (settings) => Boolean(settings?.model?.base_url);
+const hasAcpAgenterConfig = (settings) => Boolean(settings?.model?.base_url);
 
 export async function GET() {
   try {
@@ -88,7 +88,7 @@ export async function GET() {
     return NextResponse.json({
       installed: true,
       settings,
-      has9Router: has9RouterConfig(settings),
+      hasAcpAgenter: hasAcpAgenterConfig(settings),
       configPath: getGrokConfigPath(),
     });
   } catch (error) {
@@ -120,7 +120,7 @@ export async function POST(request) {
       success: true,
       message: "Grok Build settings applied successfully!",
       configPath: getGrokConfigPath(),
-      modelSlot: "9router",
+      modelSlot: "acp-agenter",
     });
   } catch (error) {
     console.log("Error updating grok-build settings:", error);

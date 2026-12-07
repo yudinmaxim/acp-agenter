@@ -14,7 +14,7 @@ import {
   removeAuxRole,
   upsertEnvVar,
   removeEnvVar,
-  has9RouterConfig,
+  hasAcpAgenterConfig,
   isCustomBlock,
 } from "../../src/app/api/cli-tools/hermes-settings/hermesYaml.js";
 
@@ -141,16 +141,16 @@ describe("hermes config.yaml helpers", () => {
     });
   });
 
-  describe("9router detection", () => {
-    it("recognises a local 9router endpoint", () => {
-      expect(has9RouterConfig({ provider: "custom", base_url: "http://127.0.0.1:20128/v1" })).toBe(true);
-      expect(has9RouterConfig({ provider: "custom", base_url: "http://localhost:20128/v1" })).toBe(true);
+  describe("acp-agenter detection", () => {
+    it("recognises a local acp-agenter endpoint", () => {
+      expect(hasAcpAgenterConfig({ provider: "custom", base_url: "http://127.0.0.1:20128/v1" })).toBe(true);
+      expect(hasAcpAgenterConfig({ provider: "custom", base_url: "http://localhost:20128/v1" })).toBe(true);
     });
 
     it("rejects other providers or endpoints", () => {
-      expect(has9RouterConfig({ provider: "openrouter", base_url: "http://127.0.0.1:1/v1" })).toBe(false);
-      expect(has9RouterConfig({ provider: "custom", base_url: "https://abc.ngrok.app/v1" })).toBe(false);
-      expect(has9RouterConfig(null)).toBe(false);
+      expect(hasAcpAgenterConfig({ provider: "openrouter", base_url: "http://127.0.0.1:1/v1" })).toBe(false);
+      expect(hasAcpAgenterConfig({ provider: "custom", base_url: "https://abc.ngrok.app/v1" })).toBe(false);
+      expect(hasAcpAgenterConfig(null)).toBe(false);
     });
 
     it("classifies custom-provider blocks (incl. tunnel endpoints)", () => {

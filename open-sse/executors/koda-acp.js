@@ -10,7 +10,7 @@
  *     omp, when the option exists.
  *   - Auth: `koda-auth` or `skip`; we use `skip` (no credential row).
  *   - MCP: http + sse only (no stdio). hostrunner is exposed to koda through
- *     9router's HTTP MCP proxy when registered as a server.
+ *     acp-agenter's HTTP MCP proxy when registered as a server.
  *
  * Binary discovery: CLI_KODA_BIN env → known paths → PATH.
  */
@@ -36,7 +36,7 @@ export class KodaAcpExecutor extends AcpAgentExecutor {
       exe: "koda",
       args: ["--acp", ...proxyArgs, ...(KODA_DEBUG ? ["--debug"] : [])],
       // Koda only enables session/load when KODA_ACP_SESSION_STORE_DIR is set.
-      // 9router does not configure that store, so persisted child ids cannot
+      // acp-agenter does not configure that store, so persisted child ids cannot
       // be resumed even if a CLI version advertises the method differently.
       loadSession: false,
       sessionMode: {

@@ -12,7 +12,7 @@
 //
 // Naming: OpenAI function names must match [A-Za-z0-9_-] and cap at 64 chars, so
 // the `server.tool` shape MCP uses on the wire cannot be handed over verbatim —
-// the dot is illegal. The prefix is `mcp9r__` and not the `mcp__` that Claude and
+// the dot is illegal. The prefix is `aag__` and not the `mcp__` that Claude and
 // Cowork clients already use for their own connectors: those names are subject
 // to the dedup rules in open-sse/utils/toolDeduper.js, which strip built-in web
 // tools when they see `mcp__exa__*` or `mcp__tavily__*`, and a registry entry must
@@ -23,7 +23,7 @@
 import { getMcpServers, resolveMcpServerForProxy } from "@/models";
 import { mcpInitialize, mcpListTools, mcpCallTool } from "@/lib/mcp/client.js";
 
-export const MCP_TOOL_PREFIX = "mcp9r__";
+export const MCP_TOOL_PREFIX = "aag__";
 
 const LIST_TTL_MS = 60_000;
 const MAX_NAME = 64;

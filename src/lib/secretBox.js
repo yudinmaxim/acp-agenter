@@ -3,7 +3,7 @@ import { getRawMachineId } from "@/shared/utils/machineId";
 
 const ALGO = "aes-256-gcm";
 const IV_BYTES = 12;
-const SALT = "9router-secretbox-v1";
+const SALT = "acp-agenter-secretbox-v1";
 const PREFIX = "v1";
 
 let cachedKey = null;

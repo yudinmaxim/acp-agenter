@@ -275,7 +275,7 @@ export default function AcpPermissionsClient() {
       <Card className="p-5">
         <Toggle
           label="Per-request override"
-          description="A client can grant or deny for a single call without touching these settings, using the x-9router-acp-permissions header or metadata.acp_permissions in the request body — for example execute=once. It wins over anything set here."
+          description="A client can grant or deny for a single call without touching these settings, using the x-acp-agenter-acp-permissions header or metadata.acp_permissions in the request body — for example execute=once. It wins over anything set here."
           checked={true}
           disabled={true}
         />

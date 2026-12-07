@@ -1,4 +1,4 @@
-# docker-compose.yml — 9router + ACP-агенты в VPN-контуре.
+# docker-compose.yml — acp-agenter + ACP-агенты в VPN-контуре.
 #
 # Это ШАБЛОН: init.sh подставляет реальные пути вместо ${...}.
 # Сервис gluetun здесь НАМЕРЕННО отсутствует — свой VPN-контейнер
@@ -7,13 +7,13 @@
 #
 # Ключевые моменты:
 #   network_mode: "service:gluetun" — процесс делит netns с VPN-контейнером,
-#     весь egress (9router + все ACP-дети) идёт через VPN на сетевом уровне.
+#     весь egress (acp-agenter + все ACP-дети) идёт через VPN на сетевом уровне.
 #   ports: !reset [] — compose не очищает ports пустым списком при merge,
 #     нужен !reset (требуется docker compose >= 2.24).
 #   Порты наружу публикует сам VPN-контейнер (например 127.0.0.1:20130).
 
 services:
-  9router-acp-ui:
+  acp-agenter-acp-ui:
     build:
       context: ${REPO_DIR}
       dockerfile: ${REPO_DIR}/Dockerfile
@@ -21,7 +21,7 @@ services:
         NODE_IMAGE: node:22-bookworm-slim
         APP_VERSION: vpn-agents
     image: acp-agenter:latest
-    container_name: 9router-acp-ui
+    container_name: acp-agenter-acp-ui
     security_opt:
       - seccomp=unconfined
     network_mode: "service:gluetun"
@@ -55,12 +55,12 @@ services:
       PIP_USER: "1"
       PIP_BREAK_SYSTEM_PACKAGES: "1"
       NPM_CONFIG_PREFIX: /app/data/npm-global
-      NINEROUTER_TRUSTED_PEERS: "172.20.0.1"
+      ACPAGENTER_TRUSTED_PEERS: "172.20.0.1"
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: safe.directory
       GIT_CONFIG_VALUE_0: "*"
     volumes:
-      - 9router-acp-data:/app/data
+      - acp-agenter-acp-data:/app/data
       # --- рабочие каталоги проектов (агенты видят ФС хоста напрямую) ---
       - ${PROJECTS_DIR}:${PROJECTS_DIR}
       # --- каталоги агентов: init.sh добавляет только существующие ---
@@ -83,5 +83,5 @@ services:
       #   - ~/.nvm:~/.nvm:ro
 
 volumes:
-  9router-acp-data:
-    name: 9router-acp-data
+  acp-agenter-acp-data:
+    name: acp-agenter-acp-data

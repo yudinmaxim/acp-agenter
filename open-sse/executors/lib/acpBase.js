@@ -75,7 +75,7 @@ import {
   parsePolicyInput,
   chooseOption,
 } from "./acpPermissions.js";
-import { ACP_PERMISSION_HEADER, ACP_PERMISSION_BODY_KEY, ACP_DEFAULTS_HEADER, ACP_DEFAULTS_BODY_KEY, ACP_LIFECYCLE_LOG_ENV, ACP_LIFECYCLE_LOG_PATH } from "../../config/runtimeConfig.js";
+import { ACP_PERMISSION_HEADER, LEGACY_ACP_PERMISSION_HEADER, ACP_PERMISSION_BODY_KEY, ACP_DEFAULTS_HEADER, LEGACY_ACP_DEFAULTS_HEADER, ACP_DEFAULTS_BODY_KEY, ACP_LIFECYCLE_LOG_ENV, ACP_LIFECYCLE_LOG_PATH } from "../../config/runtimeConfig.js";
 import {
   CLIENT_TOOLS_SERVER_NAME,
   buildClientToolsMcp,
@@ -403,7 +403,7 @@ function mapStopReason(stopReason) {
  * router default → per-connection → request body → request header.
  */
 function buildPermissionPolicy({ acpPermissions, rawHeaders, body }) {
-  const headerValue = rawHeaders[ACP_PERMISSION_HEADER];
+  const headerValue = rawHeaders[ACP_PERMISSION_HEADER] ?? rawHeaders[LEGACY_ACP_PERMISSION_HEADER];
   const bodyValue = body?.metadata?.[ACP_PERMISSION_BODY_KEY];
   return mergePolicies(
     acpPermissions,
@@ -417,7 +417,7 @@ function buildPermissionPolicy({ acpPermissions, rawHeaders, body }) {
  * and body layers. Returns an object of configId→value or null.
  */
 function buildSessionDefaults({ acpSessionDefaults, rawHeaders, body }) {
-  const headerValue = rawHeaders[ACP_DEFAULTS_HEADER];
+  const headerValue = rawHeaders[ACP_DEFAULTS_HEADER] ?? rawHeaders[LEGACY_ACP_DEFAULTS_HEADER];
   const bodyValue = body?.metadata?.[ACP_DEFAULTS_BODY_KEY];
   const requestDefaults = parsePolicyInput(bodyValue) || parsePolicyInput(
     Array.isArray(headerValue) ? headerValue[0] : headerValue
@@ -552,7 +552,7 @@ export class AcpAgentExecutor extends BaseExecutor {
   }
 
   async refreshCredentials() {
-    // Credentials live in the CLI's own store; nothing for 9router to refresh.
+    // Credentials live in the CLI's own store; nothing for acp-agenter to refresh.
     return null;
   }
 
@@ -619,7 +619,7 @@ export class AcpAgentExecutor extends BaseExecutor {
     }
     const clientToolsMcp = buildClientToolsMcp(clientTools, clientToolResults, {
       prefix: clientToolPrefix,
-      scriptFile: this.acp.clientToolsScriptFile || "9router-acp-client-tools.mjs",
+      scriptFile: this.acp.clientToolsScriptFile || "acp-agenter-acp-client-tools.mjs",
       sink: clientToolSink || "",
       resultsFile: clientToolState?.resultsFile || "",
     });
@@ -1017,7 +1017,7 @@ export class AcpAgentExecutor extends BaseExecutor {
          * failed dashboard option must not cost the turn: the agent's own
          * default stands and the prompt still goes out. The model pin is the
          * exception — a rejected pin fails the turn in the error handler, since
-         * the agent's default may route straight back into 9router.
+         * the agent's default may route straight back into acp-agenter.
          */
         const sendNextConfigOption = () => {
           const next = pendingConfigSets.shift();
@@ -1223,7 +1223,7 @@ export class AcpAgentExecutor extends BaseExecutor {
             // The agent blocks the turn until this is answered: left hanging,
             // a prompt that touches a tool never returns (verified against
             // `opencode acp` — it emits tool_call pending/in_progress, then
-            // waits on session/request_permission indefinitely). 9router is a
+            // waits on session/request_permission indefinitely). acp-agenter is a
             // headless proxy with nobody to prompt, so it answers from the
             // configured policy instead of blanket-approving.
             if (msg.method === "session/request_permission" && msg.id !== undefined && msg.id !== null) {

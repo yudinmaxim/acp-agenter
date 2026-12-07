@@ -30,7 +30,7 @@ const checkCodewhaleInstalled = async () => {
   }
 };
 
-const has9RouterConfig = (content) => {
+const hasAcpAgenterConfig = (content) => {
   if (!content) return false;
   return content.includes("managed by AcpAgenter") || content.includes("localhost:20128");
 };
@@ -63,7 +63,7 @@ export async function GET() {
     return NextResponse.json({
       installed: true,
       config,
-      has9Router: has9RouterConfig(content),
+      hasAcpAgenter: hasAcpAgenterConfig(content),
       configPath: getCodewhaleConfigPath(),
     });
   } catch (err) {

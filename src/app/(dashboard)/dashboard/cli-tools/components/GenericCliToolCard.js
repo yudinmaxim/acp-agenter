@@ -9,6 +9,9 @@ import ApiKeySelect from "./ApiKeySelect";
 import { matchKnownEndpoint } from "./cliEndpointMatch";
 import { getModelsByProviderId, PROVIDER_ID_TO_ALIAS } from "@/shared/constants/models";
 
+// Pre-rebrand installs may still carry the provider under "9router".
+const ourProvider = (c) => c?.providers?.["acp-agenter"] ?? c?.providers?.["9router"];
+
 export default function GenericCliToolCard({
   tool,
   isExpanded,
@@ -32,11 +35,11 @@ export default function GenericCliToolCard({
   const [selectedApiKey, setSelectedApiKey] = useState(() => apiKeys?.[0]?.key || "");
   const [selectedModel, setSelectedModel] = useState(() => {
     const cfg = initialStatus?.config;
-    return cfg?.model || cfg?.openai?.model || cfg?.providers?.["9router"]?.models?.[0]?.id || "";
+    return cfg?.model || cfg?.openai?.model || ourProvider(cfg)?.models?.[0]?.id || "";
   });
   const [selectedModels, setSelectedModels] = useState(() => {
     const cfg = initialStatus?.config;
-    const list = cfg?.providers?.["9router"]?.models;
+    const list = ourProvider(cfg)?.models;
     if (Array.isArray(list) && list.length > 0) {
       return list.map((m) => (typeof m === "string" ? m : m.id));
     }
@@ -58,13 +61,13 @@ export default function GenericCliToolCard({
             setStatus(data);
             const cfg = data?.config;
             if (tool.id === "pi") {
-              const list = cfg?.providers?.["9router"]?.models;
+              const list = ourProvider(cfg)?.models;
               if (Array.isArray(list) && list.length > 0) {
                 const ids = list.map((m) => (typeof m === "string" ? m : m.id));
                 setSelectedModels(ids);
               }
             } else {
-              const mod = cfg?.model || cfg?.openai?.model || cfg?.providers?.["9router"]?.models?.[0]?.id;
+              const mod = cfg?.model || cfg?.openai?.model || ourProvider(cfg)?.models?.[0]?.id;
               if (mod) setSelectedModel((prev) => prev || mod);
             }
           }
@@ -86,13 +89,13 @@ export default function GenericCliToolCard({
       setStatus(data);
       const cfg = data?.config;
       if (tool.id === "pi") {
-        const list = cfg?.providers?.["9router"]?.models;
+        const list = ourProvider(cfg)?.models;
         if (Array.isArray(list) && list.length > 0) {
           const ids = list.map((m) => (typeof m === "string" ? m : m.id));
           setSelectedModels(ids);
         }
       } else {
-        const mod = cfg?.model || cfg?.openai?.model || cfg?.providers?.["9router"]?.models?.[0]?.id;
+        const mod = cfg?.model || cfg?.openai?.model || ourProvider(cfg)?.models?.[0]?.id;
         if (mod && !selectedModel) setSelectedModel(mod);
       }
     } catch (error) {
@@ -112,8 +115,9 @@ export default function GenericCliToolCard({
     const cfg = status.config;
     if (typeof cfg.baseUrl === "string") return cfg.baseUrl;
     if (typeof cfg.openai?.base_url === "string") return cfg.openai.base_url;
-    if (typeof cfg.providers?.["9router"]?.base_url === "string") return cfg.providers["9router"].base_url;
-    if (typeof cfg.providers?.["9router"]?.baseUrl === "string") return cfg.providers["9router"].baseUrl;
+    const prov = ourProvider(cfg);
+    if (typeof prov?.base_url === "string") return prov.base_url;
+    if (typeof prov?.baseUrl === "string") return prov.baseUrl;
     return "";
   };
 
@@ -121,7 +125,7 @@ export default function GenericCliToolCard({
 
   const getConfigStatus = () => {
     if (!status?.installed) return null;
-    if (!status.has9Router) return "not_configured";
+    if (!status.hasAcpAgenter) return "not_configured";
     if (currentBaseUrl && matchKnownEndpoint(currentBaseUrl, { tunnelPublicUrl, tailscaleUrl })) {
       return "configured";
     }
@@ -136,7 +140,7 @@ export default function GenericCliToolCard({
     try {
       const keyToUse = (selectedApiKey && selectedApiKey.trim())
         ? selectedApiKey
-        : (!cloudEnabled ? "sk_9router" : selectedApiKey);
+        : (!cloudEnabled ? "sk_acp-agenter" : selectedApiKey);
 
       const payload = {
         baseUrl: getEffectiveBaseUrl(),
@@ -239,7 +243,7 @@ export default function GenericCliToolCard({
 
   const getManualConfigContent = () => {
     const effectiveUrl = getEffectiveBaseUrl();
-    const key = selectedApiKey || "sk_9router";
+    const key = selectedApiKey || "sk_acp-agenter";
     const mod = selectedModel || "provider/model-id";
 
     switch (tool.id) {
@@ -251,7 +255,7 @@ export default function GenericCliToolCard({
             content: JSON.stringify(
               {
                 providers: {
-                  "9router": {
+                  "acp-agenter": {
                     baseUrl: effectiveUrl,
                     apiKey: key,
                     api: "openai-completions",
@@ -274,7 +278,7 @@ export default function GenericCliToolCard({
         return [
           {
             filename: "~/.omp/agent/models.yml",
-            content: `providers:\n  9router:\n    baseUrl: ${effectiveUrl}\n    apiKey: ${key}\n    api: openai-completions\n    authHeader: true\n    disableStrictTools: true\n    discovery:\n      type: proxy`,
+            content: `providers:\n  acp-agenter:\n    baseUrl: ${effectiveUrl}\n    apiKey: ${key}\n    api: openai-completions\n    authHeader: true\n    disableStrictTools: true\n    discovery:\n      type: proxy`,
           },
         ];
       case "crush":
@@ -284,7 +288,7 @@ export default function GenericCliToolCard({
             content: JSON.stringify(
               {
                 providers: {
-                  "9router": {
+                  "acp-agenter": {
                     type: "openai-compat",
                     base_url: effectiveUrl,
                     api_key: key,
@@ -308,7 +312,7 @@ export default function GenericCliToolCard({
         return [
           {
             filename: "~/.smelt/config.json",
-            content: JSON.stringify({ baseUrl: effectiveUrl, apiKey: key, model: mod, _managedBy: "9router" }, null, 2),
+            content: JSON.stringify({ baseUrl: effectiveUrl, apiKey: key, model: mod, _managedBy: "acp-agenter" }, null, 2),
           },
         ];
       case "codewhale":
@@ -592,7 +596,7 @@ export default function GenericCliToolCard({
                   >
                     {applying ? "Applying..." : "Apply Settings"}
                   </Button>
-                  {status?.has9Router && (
+                  {status?.hasAcpAgenter && (
                     <Button
                       variant="outline"
                       size="sm"
