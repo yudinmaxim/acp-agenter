@@ -142,7 +142,7 @@ export async function refreshAndUpdateCredentials(connection, force = false, pro
 // What is cached is the parsed body, never a Response: a Response body can be
 // read once, so handing the same object to two callers would break the second.
 const USAGE_CACHE_TTL_MS = 60_000;
-const usageCache = (globalThis.__nacp-agenterUsageCache ??= new Map());
+const usageCache = (globalThis.__acpAgenterUsageCache ??= new Map());
 
 export async function GET(request, { params }) {
   const { connectionId } = await params;

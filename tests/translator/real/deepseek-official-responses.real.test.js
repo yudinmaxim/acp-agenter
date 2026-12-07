@@ -168,7 +168,7 @@ async function drainSSE(response) {
   return out;
 }
 
-async function viaacp-agenter(body) {
+async function viaAcpAgenter(body) {
   const credentials = {
     apiKey: process.env.DS_KEY,
     connectionId: "a91b07f2-878a-45b0-beb5-56981409ab0c",
@@ -191,7 +191,7 @@ async function viaacp-agenter(body) {
 
 describe.skipIf(!RUN_REAL)(`ACPAGENTER: responses-format → ${PROVIDER} translation`, () => {
   it("single-turn responses request succeeds via /chat/completions", async () => {
-    const out = await viaacp-agenter({
+    const out = await viaAcpAgenter({
       stream: true, max_output_tokens: 128, instructions: "You are concise.",
       input: [{ type: "message", role: "user", content: [{ type: "input_text", text: "Reply with the single word: hi" }] }],
     });
@@ -206,7 +206,7 @@ describe.skipIf(!RUN_REAL)(`ACPAGENTER: responses-format → ${PROVIDER} transla
   }, TIMEOUT_MS);
 
   it("multi-turn WITH reasoning item in history succeeds (translator attaches reasoning_content)", async () => {
-    const out = await viaacp-agenter({
+    const out = await viaAcpAgenter({
       stream: true, max_output_tokens: 128,
       input: [
         TURN1_USER,
@@ -221,7 +221,7 @@ describe.skipIf(!RUN_REAL)(`ACPAGENTER: responses-format → ${PROVIDER} transla
   }, TIMEOUT_MS);
 
   it("multi-turn WITHOUT reasoning item in history (diagnostic: chat endpoint pass-back)", async () => {
-    const out = await viaacp-agenter({
+    const out = await viaAcpAgenter({
       stream: true, max_output_tokens: 128,
       input: [
         TURN1_USER,

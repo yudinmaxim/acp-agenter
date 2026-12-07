@@ -42,7 +42,7 @@ async function seed(provider = "claude") {
 beforeEach(async () => {
   await runMigrationOnce(await getAdapter());
   (await getAdapter()).run("DELETE FROM providerConnections");
-  globalThis.__nacp-agenterUsageCache?.clear();
+  globalThis.__acpAgenterUsageCache?.clear();
   usageState.calls = 0;
   usageState.fail = false;
   usageState.value = { quotas: [{ name: "Weekly", remainingPercentage: 55 }] };

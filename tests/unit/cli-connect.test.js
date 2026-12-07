@@ -376,6 +376,7 @@ describe("connect run()", () => {
 
   it("--save stores the password (mode 600) bound to the server, and later runs reuse it", async () => {
     isolateDataDir();
+    vi.stubEnv("ACPAGENTER_PASSWORD", "");
     vi.stubEnv("NINE_ROUTER_PASSWORD", "");
     const fetchSpy = mockServer();
     expect(await connect.run(["http://gw.test", "--password", "s3cr\"et", "--save", "--tools", "claude"])).toBe(0);
