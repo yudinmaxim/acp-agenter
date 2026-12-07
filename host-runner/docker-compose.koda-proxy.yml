@@ -15,7 +15,7 @@
 #
 # Transitional name (host stack not migrated yet): rename to
 # "acp-agenter-acp-ui" together with /home/maxim/vpn — see
-# docs/REBRAND-FS-MIGRATION.md (step 4).
+# REBRAND-FS-MIGRATION.md (step 4).
 #
 # KODA_PROXY is injected automatically via the main container's environment
 # below — no manual UI configuration needed.

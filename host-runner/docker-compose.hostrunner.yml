@@ -6,7 +6,7 @@
 #
 # Transitional name: the host stack is still on the pre-rebrand
 # "9router-acp-ui". After the host migration described in
-# docs/REBRAND-FS-MIGRATION.md (step 4), flip this key and the two `up -d`
+# REBRAND-FS-MIGRATION.md (step 4), flip this key and the two `up -d`
 # lines below to "acp-agenter-acp-ui" together with /home/maxim/vpn.
 #
 # Requires ACPAGENTER_REPO_DIR in the compose project's .env (e.g.
