@@ -26,8 +26,6 @@ const navItems = [
   { href: "/dashboard/quota", label: "Quota Tracker", icon: "data_usage" },
   { href: "/dashboard/token-saver", label: "Token Saver", icon: "savings" },
   { href: "/dashboard/acp-permissions", label: "ACP Configuration", icon: "security" },
-  { href: "/dashboard/memory", label: "Memory", icon: "psychology" },
-  { href: "/dashboard/host-runner", label: "Host Runner", icon: "desktop_windows" },
   // { href: "/dashboard/pxpipe", label: "PXPIPE", icon: "image" },
   { href: "/dashboard/cli-tools", label: "CLI Tools", icon: "terminal" },
 ];
@@ -37,15 +35,26 @@ const debugItems = [
   { href: "/dashboard/translator", label: "Translator", icon: "translate" },
 ];
 
+// Built-in MCP servers get their own settings pages; each appears as a
+// sub-item under the MCP Servers accordion (per-server settings differ).
+const MCP_SUBITEMS = [
+  { href: "/dashboard/mcp-servers", label: "Servers", icon: "dns" },
+  { href: "/dashboard/host-runner", label: "Host Runner", icon: "desktop_windows" },
+  { href: "/dashboard/memory", label: "Memory", icon: "psychology" },
+];
+
 const systemItems = [
   { href: "/dashboard/proxy-pools", label: "Proxy Pools", icon: "lan" },
-  { href: "/dashboard/mcp-servers", label: "MCP Servers", icon: "hub" },
+  { type: "mcp-servers" },
   { href: "/dashboard/skills", label: "Skills", icon: "extension" },
 ];
 
 export default function Sidebar({ onClose }) {
   const pathname = usePathname();
   const [mediaOpen, setMediaOpen] = useState(false);
+  const [mcpOpen, setMcpOpen] = useState(() =>
+    MCP_SUBITEMS.some((item) => pathname.startsWith(item.href))
+  );
   const [isDisconnected, setIsDisconnected] = useState(false);
   const [updateInfo, setUpdateInfo] = useState(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
@@ -245,29 +254,76 @@ export default function Sidebar({ onClose }) {
               </div>
             )}
 
-            {systemItems.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={onClose}
-                className={cn(
-                  "flex items-center gap-3 px-3 py-1 rounded-lg transition-all group",
-                  isActive(item.href)
-                    ? "bg-primary/10 text-primary"
-                    : "text-text-muted hover:bg-surface-2 hover:text-text-main"
-                )}
-              >
-                <span
+            {systemItems.map((item) => {
+              if (item.type === "mcp-servers") {
+                const mcpActive = MCP_SUBITEMS.some((sub) => pathname.startsWith(sub.href));
+                return (
+                  <div key="mcp-servers">
+                    <button
+                      onClick={() => setMcpOpen((v) => !v)}
+                      className={cn(
+                        "w-full flex items-center gap-3 px-3 py-1 rounded-lg transition-all group",
+                        mcpActive
+                          ? "bg-primary/10 text-primary"
+                          : "text-text-muted hover:bg-surface-2 hover:text-text-main"
+                      )}
+                    >
+                      <span className="material-symbols-outlined text-[18px]">hub</span>
+                      <span className="text-[13px] font-medium flex-1 text-left">MCP Servers</span>
+                      <span
+                        className="material-symbols-outlined text-[14px] transition-transform"
+                        style={{ transform: mcpOpen ? "rotate(180deg)" : "rotate(0deg)" }}
+                      >
+                        expand_more
+                      </span>
+                    </button>
+                    {mcpOpen && (
+                      <div className="pl-4">
+                        {MCP_SUBITEMS.map((sub) => (
+                          <Link
+                            key={sub.href}
+                            href={sub.href}
+                            onClick={onClose}
+                            className={cn(
+                              "flex items-center gap-3 px-4 py-1 rounded-lg transition-all group",
+                              pathname.startsWith(sub.href)
+                                ? "bg-primary/10 text-primary"
+                                : "text-text-muted hover:bg-surface-2 hover:text-text-main"
+                            )}
+                          >
+                            <span className="material-symbols-outlined text-[16px]">{sub.icon}</span>
+                            <span className="text-sm">{sub.label}</span>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={onClose}
                   className={cn(
-                    "material-symbols-outlined text-[18px]",
-                    isActive(item.href) ? "fill-1" : "group-hover:text-primary transition-colors"
+                    "flex items-center gap-3 px-3 py-1 rounded-lg transition-all group",
+                    isActive(item.href)
+                      ? "bg-primary/10 text-primary"
+                      : "text-text-muted hover:bg-surface-2 hover:text-text-main"
                   )}
                 >
-                  {item.icon}
-                </span>
-                <span className="text-[13px] font-medium">{item.label}</span>
-              </Link>
-            ))}
+                  <span
+                    className={cn(
+                      "material-symbols-outlined text-[18px]",
+                      isActive(item.href) ? "fill-1" : "group-hover:text-primary transition-colors"
+                    )}
+                  >
+                    {item.icon}
+                  </span>
+                  <span className="text-[13px] font-medium">{item.label}</span>
+                </Link>
+              );
+            })}
 
             {/* Debug items (inside System section, before Settings) */}
             {debugItems.map((item) => {
