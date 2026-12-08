@@ -144,12 +144,13 @@ function buildMatchQuery(q) {
  * Search project memory. Trigram FTS with token-OR when available; LIKE
  * fallback for short queries, FTS-less adapters, or MATCH errors.
  */
-export async function searchMemory({ projectRoot, q, scope = null, kinds = null, limit = 10 } = {}) {
+export async function searchMemory({ projectRoot, q, scope = null, kinds = null, status = null, limit = 10 } = {}) {
   const db = await getAdapter();
   const lim = Math.min(Math.max(1, Number(limit) || 10), 50);
   const filters = ["projectRoot = ?"];
   const params = [projectRoot];
   if (scope) { filters.push("scope = ?"); params.push(scope); }
+  if (status) { filters.push("status = ?"); params.push(status); }
   if (Array.isArray(kinds) && kinds.length) {
     filters.push(`kind IN (${kinds.map(() => "?").join(",")})`);
     params.push(...kinds);
@@ -165,6 +166,7 @@ export async function searchMemory({ projectRoot, q, scope = null, kinds = null,
       const extra = [];
       const extraParams = [];
       if (scope) { extra.push("m.scope = ?"); extraParams.push(scope); }
+      if (status) { extra.push("m.status = ?"); extraParams.push(status); }
       if (Array.isArray(kinds) && kinds.length) {
         extra.push(`m.kind IN (${kinds.map(() => "?").join(",")})`);
         extraParams.push(...kinds);
@@ -204,6 +206,13 @@ export async function listMemory({ projectRoot, scope = null, kind = null, statu
     [...params, Math.min(Math.max(1, Number(limit) || 100), 500)],
   );
   return rows.map(rowToMemory);
+}
+
+export async function listMemoryProjects() {
+  const db = await getAdapter();
+  return db.all(
+    "SELECT DISTINCT projectRoot FROM projectMemory ORDER BY projectRoot",
+  ).map((row) => row.projectRoot);
 }
 
 export async function getMemory(id) {

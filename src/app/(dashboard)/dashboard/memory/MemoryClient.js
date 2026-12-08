@@ -1,0 +1,498 @@
+"use client";
+
+import { useState, useEffect, useCallback, useRef } from "react";
+import { Badge, Button, Card, ConfirmModal, Input, Select, Toggle } from "@/shared/components";
+import {
+  ALL_MEMORY_KINDS,
+  MEMORY_KIND_DESCRIPTIONS,
+  PROJECT_MEMORY_KINDS,
+  MEMORY_SCOPES,
+} from "@/shared/constants/memory.js";
+
+const CUSTOM_PROJECT = "__custom__";
+
+const KIND_VARIANTS = {
+  note: "default",
+  fact: "info",
+  decision: "primary",
+  gotcha: "warning",
+  todo: "warning",
+  structure: "success",
+  turn: "default",
+};
+
+const DECISION_VARIANTS = {
+  proposed: "warning",
+  accepted: "success",
+  rejected: "error",
+  superseded: "default",
+};
+
+const kindOptions = [
+  { value: "", label: "All kinds" },
+  ...ALL_MEMORY_KINDS.map((kind) => ({ value: kind, label: kind })),
+];
+
+const scopeOptions = [
+  { value: "", label: "All scopes" },
+  ...MEMORY_SCOPES.map((scope) => ({ value: scope, label: scope })),
+];
+
+const addKindOptions = PROJECT_MEMORY_KINDS.map((kind) => ({
+  value: kind,
+  label: `${kind} — ${MEMORY_KIND_DESCRIPTIONS[kind] || ""}`,
+}));
+
+function formatTime(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+}
+
+function rowTitle(row) {
+  return row.title || row.content?.slice(0, 80) || `#${row.id}`;
+}
+
+export default function MemoryClient() {
+  const [projects, setProjects] = useState([]);
+  const [projectSel, setProjectSel] = useState("");
+  const [customProject, setCustomProject] = useState("");
+  const project = projectSel === CUSTOM_PROJECT ? customProject.trim() : projectSel;
+
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [kind, setKind] = useState("");
+  const [scope, setScope] = useState("");
+  const [showAll, setShowAll] = useState(false);
+  const [expanded, setExpanded] = useState(null);
+  const [digest, setDigest] = useState(null);
+  const [showDigest, setShowDigest] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [addForm, setAddForm] = useState({ kind: "note", title: "", content: "" });
+  const [addBusy, setAddBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [rowBusy, setRowBusy] = useState({});
+  const requestSeq = useRef(0);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/project-memory/projects");
+        const data = res.ok ? await res.json() : { projects: [] };
+        if (!cancelled) setProjects(data.projects || []);
+      } catch {
+        if (!cancelled) setProjects([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const loadRows = useCallback(async () => {
+    // Yield first: callers invoke this from an effect, and synchronous
+    // setState there triggers cascading renders (react-hooks/set-state-in-effect).
+    await Promise.resolve();
+    if (!project) {
+      setRows([]);
+      return;
+    }
+    const seq = ++requestSeq.current;
+    setLoading(true);
+    setError("");
+    try {
+      const params = new URLSearchParams({ project });
+      if (scope) params.set("scope", scope);
+      if (kind) {
+        if (debouncedQuery) params.set("kinds", kind);
+        else params.set("kind", kind);
+      }
+      params.set("status", showAll ? "" : "active");
+      params.set("limit", debouncedQuery ? "50" : "200");
+      const url = debouncedQuery
+        ? `/api/project-memory/search?q=${encodeURIComponent(debouncedQuery)}&${params}`
+        : `/api/project-memory/list?${params}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (seq !== requestSeq.current) return;
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      setRows(data.results || []);
+    } catch (err) {
+      if (seq === requestSeq.current) setError(String(err?.message || err));
+    } finally {
+      if (seq === requestSeq.current) setLoading(false);
+    }
+  }, [project, debouncedQuery, kind, scope, showAll]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      await Promise.resolve();
+      if (!cancelled) await loadRows();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loadRows]);
+
+  const setRowLoading = (id, value) =>
+    setRowBusy((prev) => ({ ...prev, [id]: value }));
+
+  const patchStatus = async (row, status) => {
+    setRowLoading(row.id, true);
+    try {
+      const res = await fetch("/api/project-memory/list", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: row.id, status }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error || `HTTP ${res.status}`);
+      await loadRows();
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally {
+      setRowLoading(row.id, false);
+    }
+  };
+
+  const removeRow = async () => {
+    if (!deleteTarget) return;
+    setRowLoading(deleteTarget.id, true);
+    try {
+      const res = await fetch(`/api/project-memory/list?id=${deleteTarget.id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error((await res.json()).error || `HTTP ${res.status}`);
+      setDeleteTarget(null);
+      await loadRows();
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally {
+      setRowLoading(deleteTarget?.id, false);
+    }
+  };
+
+  const rescan = async () => {
+    setRowBusy((prev) => ({ ...prev, scan: true }));
+    try {
+      const res = await fetch("/api/project-memory/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project, force: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      await loadRows();
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally {
+      setRowBusy((prev) => ({ ...prev, scan: false }));
+    }
+  };
+
+  const toggleDigest = async () => {
+    if (showDigest) {
+      setShowDigest(false);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/project-memory/digest?project=${encodeURIComponent(project)}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      setDigest(data.digest || "");
+      setShowDigest(true);
+    } catch (err) {
+      setError(String(err?.message || err));
+    }
+  };
+
+  const submitAdd = async () => {
+    if (!project || !addForm.content.trim()) return;
+    setAddBusy(true);
+    try {
+      const res = await fetch("/api/project-memory/add", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          project,
+          scope: "project",
+          kind: addForm.kind,
+          title: addForm.title,
+          content: addForm.content,
+          source: "dashboard",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      setAdding(false);
+      setAddForm({ kind: "note", title: "", content: "" });
+      await loadRows();
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally {
+      setAddBusy(false);
+    }
+  };
+
+  const projectOptions = [
+    ...projects.map((p) => ({ value: p, label: p })),
+    { value: CUSTOM_PROJECT, label: "Custom path…" },
+  ];
+
+  return (
+    <div className="p-6 max-w-5xl mx-auto space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold text-text-main">Project Memory</h1>
+        <p className="mt-1 text-sm text-text-muted">
+          Durable facts, decisions, gotchas and the scanner structure map, per project.
+          This is the same memory ACP agents see in their prompt digest.
+        </p>
+      </div>
+
+      <Card>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="sm:col-span-2">
+            <Select
+              label="Project"
+              value={projectSel}
+              onChange={(e) => setProjectSel(e?.target?.value ?? e)}
+              options={projectOptions}
+              placeholder="Select a project"
+            />
+          </div>
+          {projectSel === CUSTOM_PROJECT && (
+            <div className="sm:col-span-2">
+              <Input
+                label="Project root"
+                value={customProject}
+                onChange={(e) => setCustomProject(e?.target?.value ?? e)}
+                placeholder="/path/to/project"
+              />
+            </div>
+          )}
+          <Input
+            label="Search"
+            icon="search"
+            value={query}
+            onChange={(e) => setQuery(e?.target?.value ?? e)}
+            placeholder="Full-text search…"
+          />
+          <Select
+            label="Kind"
+            value={kind}
+            onChange={(e) => setKind(e?.target?.value ?? e)}
+            options={kindOptions}
+          />
+          <Select
+            label="Scope"
+            value={scope}
+            onChange={(e) => setScope(e?.target?.value ?? e)}
+            options={scopeOptions}
+          />
+          <div className="flex items-end pb-1">
+            <Toggle
+              checked={showAll}
+              onChange={setShowAll}
+              label="Show archived / non-active"
+            />
+          </div>
+        </div>
+      </Card>
+
+      {error && (
+        <div className="rounded-[10px] bg-red-500/10 border border-red-500/30 px-4 py-3 text-sm text-red-600 dark:text-red-400">
+          {error}
+        </div>
+      )}
+
+      {project && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" size="sm" icon="note_add" onClick={() => setAdding((v) => !v)}>
+            Add memory
+          </Button>
+          <Button variant="secondary" size="sm" icon="data_object" onClick={toggleDigest}>
+            {showDigest ? "Hide digest" : "Show agent digest"}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="refresh"
+            loading={Boolean(rowBusy.scan)}
+            onClick={rescan}
+          >
+            Rescan structure
+          </Button>
+        </div>
+      )}
+
+      {adding && project && (
+        <Card title="Add memory">
+          <div className="space-y-3">
+            <Select
+              label="Kind"
+              value={addForm.kind}
+              onChange={(e) => setAddForm((f) => ({ ...f, kind: e?.target?.value ?? e }))}
+              options={addKindOptions}
+            />
+            <Input
+              label="Title"
+              value={addForm.title}
+              onChange={(e) => setAddForm((f) => ({ ...f, title: e?.target?.value ?? e }))}
+              placeholder="Short title"
+            />
+            <div className="flex flex-col gap-1.5">
+              <label className="text-sm font-medium text-text-main">Content (Markdown)</label>
+              <textarea
+                value={addForm.content}
+                onChange={(e) => setAddForm((f) => ({ ...f, content: e?.target?.value ?? e }))}
+                rows={5}
+                className="w-full py-2.5 px-3 text-sm text-text-main bg-surface-2 rounded-[10px] border border-transparent placeholder-text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500/40 transition-all duration-150"
+                placeholder="What should future sessions know?"
+              />
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" onClick={submitAdd} loading={addBusy} disabled={!addForm.content.trim()}>
+                Save
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {showDigest && digest != null && (
+        <Card title="Digest injected into agent prompts" subtitle={project}>
+          <pre className="text-xs whitespace-pre-wrap text-text-main bg-surface-2 rounded-[10px] p-4 max-h-96 overflow-auto">
+            {digest || "(empty — no memory for this project yet)"}
+          </pre>
+        </Card>
+      )}
+
+      {!project ? (
+        <Card>
+          <p className="text-sm text-text-muted">
+            Pick a project above, or choose “Custom path…” to browse any project root.
+          </p>
+        </Card>
+      ) : loading ? (
+        <div className="p-6 text-sm text-text-muted">Loading…</div>
+      ) : rows.length === 0 ? (
+        <Card>
+          <p className="text-sm text-text-muted">
+            No memory rows{debouncedQuery ? ` matching “${debouncedQuery}”` : ""} for this project yet.
+            Agents write turns automatically; facts and decisions appear after the first sessions
+            or via the memory MCP / this form.
+          </p>
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {rows.map((row) => {
+            const busy = Boolean(rowBusy[row.id]);
+            const decisionStatus = row.kind === "decision" ? row.meta?.decisionStatus : null;
+            const isOpen = expanded === row.id;
+            return (
+              <Card key={row.id} padding="sm">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={KIND_VARIANTS[row.kind] || "default"} size="sm">
+                        {row.kind}
+                      </Badge>
+                      <Badge variant="default" size="sm">
+                        {row.scope}
+                      </Badge>
+                      {row.source && (
+                        <Badge variant="default" size="sm">
+                          {row.source}
+                        </Badge>
+                      )}
+                      {decisionStatus && (
+                        <Badge variant={DECISION_VARIANTS[decisionStatus] || "default"} size="sm">
+                          {decisionStatus}
+                        </Badge>
+                      )}
+                      {row.status && row.status !== "active" && (
+                        <Badge variant="warning" size="sm">
+                          {row.status}
+                        </Badge>
+                      )}
+                      {row.kind === "decision" && row.meta?.chosen && (
+                        <span className="text-xs text-text-muted truncate">
+                          → {row.meta.chosen}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setExpanded(isOpen ? null : row.id)}
+                      className="mt-1.5 text-left text-sm font-medium text-text-main hover:text-brand-500 transition-colors"
+                    >
+                      {rowTitle(row)}
+                    </button>
+                    <div className="mt-0.5 text-xs text-text-muted">
+                      {formatTime(row.updatedAt)}
+                      {row.meta?.scannedAt ? ` · scanned ${formatTime(row.meta.scannedAt)}` : ""}
+                      {row.zedSessionId ? ` · session ${String(row.zedSessionId).slice(0, 8)}` : ""}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {row.status === "active" ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => patchStatus(row, "archived")}
+                      >
+                        Archive
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => patchStatus(row, "active")}
+                      >
+                        Restore
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => setDeleteTarget(row)}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+                {isOpen && (
+                  <pre className="mt-3 text-xs whitespace-pre-wrap text-text-main bg-surface-2 rounded-[10px] p-4 max-h-96 overflow-auto">
+                    {row.content}
+                  </pre>
+                )}
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={removeRow}
+        title="Delete memory"
+        message={`Delete “${deleteTarget ? rowTitle(deleteTarget) : ""}”? This cannot be undone.`}
+        confirmText="Delete"
+      />
+    </div>
+  );
+}

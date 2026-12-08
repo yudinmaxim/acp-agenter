@@ -72,7 +72,7 @@
 | Координатор (LLM/embedding pre-prompt) | ❌ | — |
 | MCP tools памяти для агентов | ✅ | `src/lib/memory/mcpServer.js` (search/remember/digest) |
 | Vector-поиск по памяти | ❌ | FTS5 trigram only (baseline: 5/8 на парафразах) |
-| UI памяти | ❌ | только API |
+| UI памяти | ✅ v1 | `/dashboard/memory`: список/поиск/фильтры, add/archive/delete, digest preview, rescan structure; `GET /api/project-memory/projects` |
 
 ## 3. Компоненты к постройке
 
@@ -244,8 +244,17 @@ memory.embeddingModel        = ""            # для 3.2, независим о
 
 ### 3.6. UI (v1.5)
 
-- Страница `/dashboard/memory`: список cards по project, поиск, добавить/удалить, digest preview.
-- Настройки: coordinatorModel, embeddingModel, searchTopK — рядом с acpPermissions.
+- ✅ `/dashboard/memory`: выбор проекта (known roots + custom path), full-text
+  search, фильтры kind/scope/status, карточки с kind/decision-status бейджами,
+  expand content, add/archive/delete, digest preview, rescan structure.
+- ❌ Настройки: coordinatorModel, embeddingModel, searchTopK — рядом с acpPermissions.
+
+Отдельно рассматривался **MCP→LSP proxy** (общие language server'ы на проект,
+доступ агентам через MCP-tools вместо персональных LSP у каждого агента).
+Инфраструктурно реализуемо по образцу memory MCP (`/api/mcp-proxy/<id>` +
+`withXxxMcp` в `session/new`), но **отложено**: LSP-протокол капризен,
+серверы раздувают Docker-образ, а `rg`/CLI-анализаторы закрывают большинство
+сценариев. Вернуться при появлении реального спроса на type-aware references.
 
 ## 4. Матрица деградации (требование «не отваливаться»)
 

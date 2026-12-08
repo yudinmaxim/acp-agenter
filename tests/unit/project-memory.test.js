@@ -100,6 +100,22 @@ describe("projectMemoryRepo", () => {
     expect(r.length).toBeGreaterThan(0);
   });
 
+  it("listMemoryProjects returns distinct roots and search honors status", async () => {
+    const root = "/tmp/projects-list";
+    await repo.addMemory({ projectRoot: root, content: "уникальный маркер статус-теста" });
+    const { id } = await repo.addMemory({ projectRoot: root, content: "вторая запись статус-теста" });
+    await repo.updateMemoryStatus(id, "archived");
+
+    const projects = await repo.listMemoryProjects();
+    expect(projects).toContain(root);
+    expect(new Set(projects).size).toBe(projects.length);
+
+    const active = await repo.searchMemory({ projectRoot: root, q: "статус-теста", status: "active" });
+    expect(active.every((m) => m.status === "active")).toBe(true);
+    const all = await repo.searchMemory({ projectRoot: root, q: "статус-теста" });
+    expect(all.length).toBeGreaterThan(active.length);
+  });
+
   it("digest composes project facts + recent turns within budget", async () => {
     const d = await repo.digestMemory({ projectRoot: ROOT, maxChars: 500 });
     expect(d.length).toBeLessThanOrEqual(500);

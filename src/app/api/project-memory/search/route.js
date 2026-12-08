@@ -32,6 +32,7 @@ export async function GET(request) {
       q,
       scope,
       kinds,
+      status: searchParams.get("status") || null,
       limit: Number(searchParams.get("limit")) || 10,
     });
     return NextResponse.json({ results });
