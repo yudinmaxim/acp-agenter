@@ -11,18 +11,27 @@
 // beyond manifests/README and never executes anything.
 
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { addMemory, listMemory } from "../db/repos/projectMemoryRepo.js";
+import { redactSecrets } from "../secretRedaction.js";
 
 export const STRUCTURE_SOURCE = "scanner";
 export const STRUCTURE_SOURCE_REF_PREFIX = "scanner:structure:";
 export const DEFAULT_SCAN_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
+// Per-project mirror of the structure card. The DB stays the source of truth;
+// the mirror lets a wiped/rebuilt DATA_DIR restore the card without re-walking
+// the tree. It lives under a dot-dir so it never shows up in the map itself.
+const MIRROR_DIR = ".acp-agenter";
+const MIRROR_FILE = "project-structure.json";
+const MIRROR_VERSION = 1;
+
 const IGNORED_DIRS = new Set([
   "node_modules", ".git", ".next", ".nuxt", ".svelte-kit", ".turbo", ".cache",
   "dist", "build", "out", "coverage", "vendor", "__pycache__", ".venv", "venv",
   "target", ".idea", ".vscode", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+  MIRROR_DIR,
 ]);
 
 const ARCHIVE_DIRS = new Set(["dist", "build", "out", "coverage"]);
@@ -369,6 +378,40 @@ export function scanProject(projectRoot) {
   };
 }
 
+function mirrorPath(root) {
+  return path.join(root, MIRROR_DIR, MIRROR_FILE);
+}
+
+function readMirror(root) {
+  const data = readJson(mirrorPath(root));
+  if (!data || data.version !== MIRROR_VERSION) return null;
+  if (typeof data.content !== "string" || !data.content.trim()) return null;
+  if (!data.meta || typeof data.meta !== "object") return null;
+  return data;
+}
+
+// Best-effort: a read-only or exotic project root must never break scanning.
+function writeMirror(root, { signature, scannedAt, title, content, meta }) {
+  try {
+    let cleanMeta = meta;
+    try {
+      cleanMeta = JSON.parse(redactSecrets(JSON.stringify(meta ?? null)));
+    } catch { /* keep meta as-is */ }
+    const payload = {
+      version: MIRROR_VERSION,
+      root,
+      signature,
+      scannedAt,
+      title: redactSecrets(title || ""),
+      content: redactSecrets(content),
+      meta: cleanMeta,
+    };
+    const file = mirrorPath(root);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+  } catch { /* mirror is a cache — never fail the scan over it */ }
+}
+
 /**
  * Keep exactly one scanner-owned structure card per project root.
  *
@@ -376,7 +419,11 @@ export function scanProject(projectRoot) {
  *   never touched;
  * - the card is rewritten only when the top-level signature changed or it is
  *   older than `maxAgeMs` (or `force`), so a normal session costs a few stats;
- * - returns `{ scanned, changed, card }` or null when the root is unusable.
+ * - when the DB card is missing/stale but `<root>/.acp-agenter/project-structure.json`
+ *   still matches the current signature and TTL, the card is restored from the
+ *   mirror without walking the tree;
+ * - every produced card is mirrored back into the project;
+ * - returns `{ scanned, restored, changed, card }` or null when unusable.
  */
 export async function ensureStructureMemory({
   projectRoot,
@@ -396,12 +443,52 @@ export async function ensureStructureMemory({
   const scannedAt = existing?.meta?.scannedAt ? Date.parse(existing.meta.scannedAt) : NaN;
   const age = Number.isFinite(scannedAt) ? Date.now() - scannedAt : Infinity;
   const fresh = Boolean(existing) && existing.meta?.signature === signature && age < maxAgeMs;
-  if (fresh && !force) return { scanned: false, changed: false, card: existing };
+  if (fresh && !force) {
+    writeMirror(root, {
+      signature,
+      scannedAt: existing.meta?.scannedAt || new Date().toISOString(),
+      title: existing.title,
+      content: existing.content,
+      meta: existing.meta,
+    });
+    return { scanned: false, changed: false, card: existing };
+  }
+
+  if (!force) {
+    const mirror = readMirror(root);
+    const mirrorAt = mirror?.scannedAt ? Date.parse(mirror.scannedAt) : NaN;
+    const mirrorFresh = Boolean(mirror)
+      && mirror.signature === signature
+      && Number.isFinite(mirrorAt)
+      && Date.now() - mirrorAt < maxAgeMs;
+    if (mirrorFresh) {
+      const meta = { ...mirror.meta, signature, scannedAt: mirror.scannedAt };
+      const { id } = await addMemory({
+        projectRoot,
+        scope: "project",
+        kind: "structure",
+        title: mirror.title,
+        content: mirror.content,
+        meta,
+        source: STRUCTURE_SOURCE,
+        sourceRef,
+        revision: (existing?.revision || 0) + 1,
+      });
+      return {
+        scanned: false,
+        restored: true,
+        changed: !existing || existing.meta?.signature !== signature,
+        card: { id, title: mirror.title, content: mirror.content, meta },
+      };
+    }
+  }
 
   const map = scanProject(projectRoot);
   if (!map) return null;
 
   const meta = { ...map.meta, signature, scannedAt: new Date().toISOString() };
+  // Mirror before the DB write: if the DB is what broke, the cache still lands.
+  writeMirror(root, { signature, scannedAt: meta.scannedAt, title: map.title, content: map.content, meta });
   const { id } = await addMemory({
     projectRoot,
     scope: "project",
@@ -416,6 +503,7 @@ export async function ensureStructureMemory({
 
   return {
     scanned: true,
+    restored: false,
     changed: !existing || existing.meta?.signature !== signature,
     card: { id, title: map.title, content: map.content, meta },
   };

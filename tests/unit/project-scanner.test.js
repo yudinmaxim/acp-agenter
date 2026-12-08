@@ -2,7 +2,7 @@
 // lifecycle + digest wiring. Temp DATA_DIR and a synthetic tree, fictional data.
 
 import { describe, it, expect, beforeAll } from "vitest";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -139,6 +139,37 @@ describe("ensureStructureMemory", () => {
     const result = await scanner.ensureStructureMemory({ projectRoot: ROOT, force: true });
     expect(result.scanned).toBe(true);
     expect(result.changed).toBe(false);
+  });
+
+  it("writes a per-project mirror and restores the card without rescanning", async () => {
+    const mirrorFile = path.join(ROOT, ".acp-agenter", "project-structure.json");
+    expect(existsSync(mirrorFile)).toBe(true);
+    const mirror = JSON.parse(readFileSync(mirrorFile, "utf8"));
+    expect(mirror.version).toBe(1);
+    expect(mirror.signature).toBeTruthy();
+    expect(mirror.content).toContain("Project: demo-map");
+
+    // Simulate a wiped DATA_DIR: the mirror alone must rebuild the card.
+    const rows = await repo.listMemory({ projectRoot: ROOT, kind: "structure" });
+    for (const row of rows) await repo.removeMemory(row.id);
+    expect(await repo.listMemory({ projectRoot: ROOT, kind: "structure" })).toHaveLength(0);
+
+    const result = await scanner.ensureStructureMemory({ projectRoot: ROOT });
+    expect(result.scanned).toBe(false);
+    expect(result.restored).toBe(true);
+    expect(result.card.content).toContain("Project: demo-map");
+
+    const after = await repo.listMemory({ projectRoot: ROOT, kind: "structure" });
+    expect(after).toHaveLength(1);
+    expect(after[0].sourceRef).toBe(`scanner:structure:${ROOT}`);
+  });
+
+  it("ignores a stale mirror and rescans when the signature moved on", async () => {
+    write("vite.config.ts", "export default {}\n");
+    const result = await scanner.ensureStructureMemory({ projectRoot: ROOT });
+    expect(result.scanned).toBe(true);
+    expect(result.restored).toBe(false);
+    expect(result.changed).toBe(true);
   });
 
   it("no-ops for an unusable root", async () => {

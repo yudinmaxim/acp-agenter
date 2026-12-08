@@ -160,9 +160,20 @@
 переписывается, если сигнатура изменилась или прошло больше 24 ч (`maxAgeMs`).
 На обычной сессии это несколько `stat`-ов, а не обход дерева.
 
+**Зеркало в проекте:** каждая созданная/подтверждённая карта дублируется в
+`<root>/.acp-agenter/project-structure.json` (`version`, `signature`,
+`scannedAt`, `title`, `content`, `meta`; secrets редактируются так же, как в
+БД). Если карточка в БД отсутствует или устарела, а зеркало ещё соответствует
+текущей сигнатуре и TTL — она восстанавливается **без обхода ФС**
+(`restored: true`). `force` и протухшее зеркало → полный скан. `.acp-agenter`
+входит в `IGNORED_DIRS`, поэтому зеркало не меняет сигнатуру и не попадает в
+карту; каталог стоит добавить в `.gitignore` проекта при желании (сканер сам
+в `.gitignore` не пишет). Запись best-effort: read-only root не ломает скан.
+
 **Инварианты:**
 - одна scanner-карточка на проект: upsert по
   `sourceRef=scanner:structure:<root>`, `revision` растёт при перезаписи;
+- БД — источник истины, зеркало — только кэш для восстановления;
 - пользовательские `kind=structure` карточки не трогаются;
 - объём ограничен (`MAX_CONTENT=1500`, top-level 10, файловый бюджет 30k),
   поэтому карта быстро читается даже на монорепе и не засоряет digest;
@@ -261,8 +272,9 @@ memory.embeddingModel        = ""            # для 3.2, независим о
 ### Фаза C2.5 — Project scanner (реализовано)
 1. `scanProject` — стек, манифесты, scripts, entry points, top-level карта, README, Docker/CI.
 2. `ensureStructureMemory` — одна карточка на проект, инвалидация по сигнатуре + суточный TTL.
-3. Фоновый вызов в `session/new` + гарантия перед первым digest; `/api/project-memory/scan`.
-4. Тесты: карта без build-каталогов, upsert/инвалидация, digest-инъекция на первом промпте.
+3. Зеркало `<root>/.acp-agenter/project-structure.json` + восстановление карточки без обхода ФС.
+4. Фоновый вызов в `session/new` + гарантия перед первым digest; `/api/project-memory/scan`.
+5. Тесты: карта без build-каталогов, upsert/инвалидация, зеркало/restore, digest-инъекция на первом промпте.
 
 ### Фаза C2 — Vector search
 1. Проверить sqlite-vec на node:sqlite; иначе brute-force.

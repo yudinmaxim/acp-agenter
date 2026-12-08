@@ -14,7 +14,7 @@ pickers.
 - **Docker**: unified image runs dashboard + `/v1` API + ACP WebSocket in one process; designed to share a network namespace with gluetun so all agent egress is VPN-routed with a fail-closed kill switch
 - **CORS**: `OPTIONS` preflights pass the remote-API auth gate on public LLM routes so browser-plugin clients (e.g. OnlyOffice) can negotiate
 - **Project memory taxonomy**: scopes (`project`/`thread`) and kinds (`note`, `fact`, `decision`, `gotcha`, `todo`, `structure`) are a single shared contract (`src/shared/constants/memory.js`) enforced by the API and the memory MCP; decision cards keep `options`/`chosen`/`rationale`/`consequences`/`decisionStatus` in `projectMemory.meta`, and a `structure` map is rendered first in the prompt digest
-- **Project scanner**: `session/new` maps the workspace in the background (stack, manifests, scripts, entry points, top-level layout, README, Docker/CI) into one `kind=structure` card, invalidated by a manifest/tree signature with a daily TTL; the first prompt always carries the map, and `GET/POST /api/project-memory/scan` can preview or force it
+- **Project scanner**: `session/new` maps the workspace in the background (stack, manifests, scripts, entry points, top-level layout, README, Docker/CI) into one `kind=structure` card, invalidated by a manifest/tree signature with a daily TTL; the first prompt always carries the map, and `GET/POST /api/project-memory/scan` can preview or force it. Each card is mirrored to `<project>/.acp-agenter/project-structure.json` so a wiped `DATA_DIR` restores it without re-walking the tree
 
 ## Fixes
 - Child spawn failures (ENOENT, early exit) reject the open-child promise instead of crashing the server
