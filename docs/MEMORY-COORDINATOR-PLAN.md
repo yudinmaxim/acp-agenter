@@ -1,6 +1,6 @@
 # Memory + Coordinator — детальный план реализации
 
-Статус: **рефактор ребрендинга завершён** (`974507fc`) — возвращаемся к памяти. Выполнено: фаза A (`04efee1e`), пилот B (`21f1251c`), C1 MCP memory tools (`34e7ed3a`), C1.5 таксономия памяти (scopes/kinds, `meta`, decision- и structure-карточки). Решение по хранению: центральная БД остаётся источником истины; per-project `.acp-agenter/` — возможный будущий экспорт (обсуждалось, отложено). Из обсуждения добавлены кандидаты в план: **C2.5 project scanner** (карта проекта + symbol index → `kind=structure` карточки, фоновый при `session/new`) и **`code_lookup` MCP tool** — под сценарии «незнакомый проект» и «цепочка зависимостей/типов в монорепе». Следующая фаза: C2 vector search (через существующий embeddings router). Базируется на:
+Статус: **рефактор ребрендинга завершён** (`974507fc`) — возвращаемся к памяти. Выполнено: фаза A (`04efee1e`), пилот B (`21f1251c`), C1 MCP memory tools (`34e7ed3a`), C1.5 таксономия памяти (scopes/kinds, `meta`, decision- и structure-карточки), C2.5 project scanner (фоновая карта проекта → `kind=structure`, digest-инъекция). Решение по хранению: центральная БД остаётся источником истины; per-project `.acp-agenter/` — возможный будущий экспорт (обсуждалось, отложено). Следующая фаза: C2 vector search (через существующий embeddings router). `code_lookup`/symbol index — после C2. Базируется на:
 - `docs/ACP-SYNC-RESEARCH-REPORT.md` (факты по ACP-синхронизации и памяти)
 - Закоммиченный пилот: `04efee1e` (фаза A, hardening) + `21f1251c` (фаза B, projectMemory)
 - Обсуждение архитектуры: координатор-модель + MCP для рабочего агента + graceful degradation
@@ -58,18 +58,19 @@
 | `projectMemory` таблица + FTS5 | ✅ | `src/lib/db/schema.js`, `src/lib/db/repos/projectMemoryRepo.js` |
 | Harvest каждого хода | ✅ | `open-sse/acp/server.js` (`addTurnMemory`, идемпотентно, cancelled пропускаются) |
 | Digest-инъекция (1×/Zed-сессию) | ✅ | `server.js`, fail-open |
-| API `/api/project-memory/{search,add,list,digest}` | ✅ | `src/app/api/project-memory/*/route.js`, под dashboardGuard auth |
+| API `/api/project-memory/{search,add,list,digest,scan}` | ✅ | `src/app/api/project-memory/*/route.js`, под dashboardGuard auth |
 | Replay-hardening (маркеры, статусы, retry, redaction) | ✅ | `server.js`, коммит `04efee1e` |
 | Таксономия: scopes/kinds + enum на ingress | ✅ | `src/shared/constants/memory.js`, API-роуты, `memory/mcpServer.js` |
 | Decision-карточка: `options/chosen/rationale/consequences` в `meta` | ✅ | `projectMemory.meta` (JSON), `buildDecisionContent`, MCP `memory_remember` |
 | Structure-карточка: карта модулей в digest перед фактами | ✅ | `kind=structure`, `digestMemory` |
+| Project scanner: карта проекта фоном при `session/new` | ✅ | `src/lib/memory/projectScanner.js`, `server.js`, `/api/project-memory/scan` |
 | MCP-инфраструктура gateway | ✅ | `src/lib/mcp/` (client, stdioSseBridge, toolBridge, proxyTargets), `mcpServersRepo`, dashboard `/dashboard/mcp-servers`, `/api/mcp-proxy/[id]` |
 | Проброс `mcpServers` в `session/new` | ✅ частично | `server.js:561` — берётся из params Zed, `openChild` передаёт в ACP `session/new`; при park/restart — `[]` (`server.js:498,1066`) |
 | RTK (механическое сжатие tool_result) | ✅ REST only | `open-sse/rtk/` в `chatCore` — **не применяется к ACP** |
 | Headroom proxy + `ml` extra (Kompress-v2 HF) | ✅ REST only, опционально | `src/lib/headroom/`, Python-процесс :8787 |
 | Embeddings-роутинг | ✅ | `open-sse/handlers/embeddingProviders/` (openai, gemini) |
 | Координатор (LLM/embedding pre-prompt) | ❌ | — |
-| MCP tools памяти для агентов | ❌ | — |
+| MCP tools памяти для агентов | ✅ | `src/lib/memory/mcpServer.js` (search/remember/digest) |
 | Vector-поиск по памяти | ❌ | FTS5 trigram only (baseline: 5/8 на парафразах) |
 | UI памяти | ❌ | только API |
 
@@ -138,6 +139,43 @@
 **Файлы:** `open-sse/acp/server.js` (инъекция mcpServers), новый `open-sse/acp/memoryMcp.js` или `src/lib/memory/mcpServer.js`, route `/api/acp/memory-mcp/route.js` (если http-вариант), настройки `acpMemoryMcp` в settingsRepo.
 
 **Тесты:** unit на tool-обработчики; интеграционный на `session/new` с проверкой, что mcpServers содержат memory endpoint и серверы Zed сохранены.
+
+### 3.1a. Project scanner (реализовано, C2.5)
+
+**Что:** карта проекта (`kind=structure`), которая строится локально и
+попадает в digest раньше фактов и последних ходов.
+
+**Когда:** фоном в `session/new` (не задерживает ответ) и гарантированно —
+перед первой инъекцией digest, если карта ещё не готова. Оба вызова fail-open:
+сканирование никогда не ломает сессию.
+
+**Что собирает** (`src/lib/memory/projectScanner.js`):
+- стек и пакетный менеджер по манифестам и lockfile, тест-раннер;
+- манифесты, `scripts`, workspace-globs, entry points (`main`/`bin` + типовые каталоги);
+- top-level каталоги с числом файлов и тремя заметными именами
+  (`node_modules`, `.next`, `dist`, `vendor`, `target` и т.п. пропускаются);
+- заголовок/первый абзац README, Docker-файлы, число CI-workflow.
+
+**Инвалидация:** сигнатура из имён top-level и mtime/size манифестов. Карта
+переписывается, если сигнатура изменилась или прошло больше 24 ч (`maxAgeMs`).
+На обычной сессии это несколько `stat`-ов, а не обход дерева.
+
+**Инварианты:**
+- одна scanner-карточка на проект: upsert по
+  `sourceRef=scanner:structure:<root>`, `revision` растёт при перезаписи;
+- пользовательские `kind=structure` карточки не трогаются;
+- объём ограничен (`MAX_CONTENT=1500`, top-level 10, файловый бюджет 30k),
+  поэтому карта быстро читается даже на монорепе и не засоряет digest;
+- в digest карта выводится без bullet-префикса (multi-line Markdown) и с
+  расширенным срезом 700 символов.
+
+**API:** `GET /api/project-memory/scan?project=<root>` — сохранённые карты;
+`POST { project, force?, preview? }` — пересобрать, форсировать или только
+посмотреть без записи.
+
+**Осознанно не сделано в этой фазе:** symbol index и MCP tool `code_lookup`.
+Они полезны для «цепочки типов в монорепе», но требуют парсинга языков;
+карта проекта уже снимает основной вопрос «что это за репозиторий».
 
 ### 3.2. Vector-поиск по памяти (снимает проблему 5/8)
 
@@ -219,6 +257,12 @@ memory.embeddingModel        = ""            # для 3.2, независим о
 4. Инъекция в `onSessionNew` + park/restart пути; merge с Zed-servers.
 5. Approval-политика для `kind=project` (переиспользовать acpPermissions-подход или отдельный `memoryPermissions`).
 6. Тесты: unit tools, session/new merge, fail-open.
+
+### Фаза C2.5 — Project scanner (реализовано)
+1. `scanProject` — стек, манифесты, scripts, entry points, top-level карта, README, Docker/CI.
+2. `ensureStructureMemory` — одна карточка на проект, инвалидация по сигнатуре + суточный TTL.
+3. Фоновый вызов в `session/new` + гарантия перед первым digest; `/api/project-memory/scan`.
+4. Тесты: карта без build-каталогов, upsert/инвалидация, digest-инъекция на первом промпте.
 
 ### Фаза C2 — Vector search
 1. Проверить sqlite-vec на node:sqlite; иначе brute-force.

@@ -241,7 +241,10 @@ export async function digestMemory({ projectRoot, maxChars = 1800, turnLimit = 8
   if (structure.length) {
     sections.push("Project structure:");
     for (const m of structure.slice(0, 2)) {
-      sections.push(`- ${m.title || "structure"}: ${(m.content || "").slice(0, 400)}`);
+      // The scanner map is multi-line Markdown; a bullet prefix would break
+      // its layout. Give it the widest slice of the budget — orientation is
+      // what saves the most exploration turns.
+      sections.push((m.content || "").slice(0, 700));
     }
   }
   if (facts.length) {

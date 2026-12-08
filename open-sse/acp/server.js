@@ -28,6 +28,7 @@ import { agentSkillReceipt, applyAgentSkill, estimateTokens } from "../executors
 import { ACP_PROMPT_STALL_TIMEOUT_MS } from "../config/runtimeConfig.js";
 import { redactSecrets } from "../../src/lib/secretRedaction.js";
 import { addTurnMemory, digestMemory } from "../../src/lib/db/repos/projectMemoryRepo.js";
+import { ensureStructureMemory } from "../../src/lib/memory/projectScanner.js";
 import { memoryMcpTarget } from "../../src/lib/mcp/memoryTarget.js";
 
 // In-flight prompts are mirrored into the shared kv store: the dashboard's
@@ -614,6 +615,14 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     }
     dialogues.set(zedSessionId, dialogue);
     await persist(zedSessionId, dialogue);
+    // Phase C2.5: refresh the workspace structure card in the background so
+    // the first prompt finds it ready. Fail-open — the digest waits for the
+    // scanner anyway, and memory must never block a session.
+    ensureStructureMemory({ projectRoot: cwd })
+      .then((result) => {
+        if (result?.scanned) log("info", `project structure scanned for ${cwd} (${result.card.content.length} chars)`);
+      })
+      .catch((err) => log("warn", `project structure scan failed: ${err?.message || err}`));
     log("info", `session/new ${zedSessionId} → child ${child.provider}/${child.sessionId}`);
     const sharedCatalog = modelCatalog ? await modelCatalog() : child.catalog;
     // ACP model IDs must use slash-qualified provider/model form for Zed picker compatibility.
@@ -698,6 +707,9 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     if (!dialogue.memoryDigestTried) {
       dialogue.memoryDigestTried = true;
       try {
+        // Keep the structure card fresh (usually a few stats: the session/new
+        // background scan already wrote it) and make it part of this digest.
+        if (dialogue.cwd) await ensureStructureMemory({ projectRoot: dialogue.cwd });
         const digest = await digestMemory({ projectRoot: dialogue.cwd || "" });
         if (digest) {
           effectivePrompt = [{
