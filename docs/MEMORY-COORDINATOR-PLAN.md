@@ -65,7 +65,7 @@
 | Structure-карточка: карта модулей в digest перед фактами | ✅ | `kind=structure`, `digestMemory` |
 | Project scanner: карта проекта фоном при `session/new` | ✅ | `src/lib/memory/projectScanner.js`, `server.js`, `/api/project-memory/scan` |
 | MCP-инфраструктура gateway | ✅ | `src/lib/mcp/` (client, stdioSseBridge, toolBridge, proxyTargets), `mcpServersRepo`, dashboard `/dashboard/mcp-servers`, `/api/mcp-proxy/[id]` |
-| Проброс `mcpServers` в `session/new` | ✅ частично | `server.js:561` — берётся из params Zed, `openChild` передаёт в ACP `session/new`; при park/restart — `[]` (`server.js:498,1066`) |
+| Проброс `mcpServers` в `session/new` | ✅ | `server.js` — Zed-серверы + memory MCP + реестр `mcpServers` (через `/api/mcp-proxy/<id>`) + host-runner; dedupe по имени, fail-open; `clientMcpServers` сохраняются в dialogue для respawn (не персистятся — могут содержать credentials) |
 | RTK (механическое сжатие tool_result) | ✅ REST only | `open-sse/rtk/` в `chatCore` — **не применяется к ACP** |
 | Headroom proxy + `ml` extra (Kompress-v2 HF) | ✅ REST only, опционально | `src/lib/headroom/`, Python-процесс :8787 |
 | Embeddings-роутинг | ✅ | `open-sse/handlers/embeddingProviders/` (openai, gemini) |

@@ -7,9 +7,26 @@
 // `openChild` is a recording stub, and the assertions are exactly the frames
 // a real Zed would see on stdout.
 
-import { describe, it, expect } from "vitest";
-import { createAcpServer } from "../../open-sse/acp/server.js";
-import { upsertAcpDialogue } from "../../src/lib/db/repos/acpDialoguesRepo.js";
+import { describe, it, expect, beforeAll } from "vitest";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+// Temp DATA_DIR + host-runner off: session/new resolves router MCP servers
+// from the registry and env, which must not leak the operator's real
+// database or host-runner plugin into assertions.
+process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "aag-acp-m1-"));
+process.env.ACPAGENTER_HOST_RUNNER = "0";
+process.env.NINEROUTER_HOST_RUNNER = "0";
+
+let createAcpServer;
+let upsertAcpDialogue;
+let createMcpServer;
+beforeAll(async () => {
+  ({ createAcpServer } = await import("../../open-sse/acp/server.js"));
+  ({ upsertAcpDialogue } = await import("../../src/lib/db/repos/acpDialoguesRepo.js"));
+  ({ createMcpServer } = await import("../../src/lib/db/repos/mcpServersRepo.js"));
+});
 
 const CWD = "/home/maxim/some-project";
 
@@ -134,6 +151,37 @@ describe("ACP server M1 — session/new", () => {
     expect(row.childSessionId).toBe("child-sess-1");
     expect(row.transcript).toBeDefined();
     expect(typeof row.transcript.getAll).toBe("function");
+  });
+
+  it("appends active registry MCP servers as proxy targets", async () => {
+    const created = await createMcpServer({
+      name: "registry-demo",
+      url: "https://mcp.example.com/sse",
+      transport: "sse",
+    });
+    expect(created.ok).toBe(true);
+
+    const seen = [];
+    const { server } = harness({
+      openChild: async (opts) => { seen.push(opts); return fakeChild(); },
+    });
+    await init(server);
+    await server.handle({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "session/new",
+      params: { cwd: CWD, mcpServers: [] },
+    });
+
+    const names = seen[0].mcpServers.map((s) => s.name);
+    expect(names).toContain("acp-agenter-memory");
+    expect(names).toContain("registry-demo");
+    const registry = seen[0].mcpServers.find((s) => s.name === "registry-demo");
+    // Agents get the loopback proxy URL + shared key, never the upstream one.
+    expect(registry.type).toBe("http");
+    expect(registry.url).toContain(`/api/mcp-proxy/${created.server.id}`);
+    expect(registry.url).not.toContain("mcp.example.com");
+    expect(registry.headers?.[0]?.name).toBeTruthy();
   });
 
   it("keeps five tabs in one project as five separate dialogues (spec G3)", async () => {

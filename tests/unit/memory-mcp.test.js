@@ -8,6 +8,10 @@ import path from "node:path";
 
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "aag-mcp-mem-"));
 process.env.PORT = "29999";
+// session/new also resolves registry MCPs + the env-gated host-runner plugin;
+// keep both out of the assertions (real env may enable them).
+process.env.ACPAGENTER_HOST_RUNNER = "0";
+process.env.NINEROUTER_HOST_RUNNER = "0";
 
 let mcp, http, target, proxyKey, repo, createAcpServer, harness;
 
