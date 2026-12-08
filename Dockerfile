@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 ARG NODE_IMAGE=node:22-alpine
 ARG ALPINE_MIRROR=dl-cdn.alpinelinux.org
-ARG NPM_REGISTRY=https://registry.npmjs.org/
+ARG NPM_REGISTRY=http://127.0.0.1:4873
 ARG APP_VERSION=unknown
 
 FROM ${NODE_IMAGE} AS base
@@ -16,16 +16,21 @@ RUN if [ "$ALPINE_MIRROR" != "dl-cdn.alpinelinux.org" ]; then \
 
 FROM base AS builder
 ARG NPM_REGISTRY
+# Opt-in: NEXT_SKIP_BUILD_CHECKS=1 -> next build пропускает type-check и lint.
+ARG NEXT_SKIP_BUILD_CHECKS=0
 
-RUN if command -v apk >/dev/null; then \
+RUN --mount=type=cache,target=/var/cache/apt \
+    if command -v apk >/dev/null; then \
       apk add --no-cache python3 make g++ linux-headers; \
     else \
       apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates && rm -rf /var/lib/apt/lists/*; \
     fi
 
-COPY package.json ./
-RUN --mount=type=cache,target=/root/.npm \
-    npm install \
+COPY package.json package-lock.json ./
+# --network=host: build-step делит netns с хостом и достаёт verdaccio по
+# любому адресу, на котором тот слушает (127.0.0.1, конкретный IP, path-prefix).
+RUN --network=host --mount=type=cache,target=/root/.npm \
+    npm ci \
       --registry="${NPM_REGISTRY}" \
       --fetch-retries=5 \
       --fetch-retry-factor=2 \
@@ -35,7 +40,8 @@ RUN --mount=type=cache,target=/root/.npm \
  && npm install --no-save --registry="${NPM_REGISTRY}" ws
 
 COPY . ./
-ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    NEXT_SKIP_BUILD_CHECKS=${NEXT_SKIP_BUILD_CHECKS}
 RUN npm run build
 
 FROM ${NODE_IMAGE} AS runner

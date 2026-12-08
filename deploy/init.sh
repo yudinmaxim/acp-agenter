@@ -118,6 +118,47 @@ ACP_MODEL_ALLOW=$allow
 EOF
 chmod 600 "$OUT_DIR/.env"
 
+# --- verdaccio / npm registry ---------------------------------------------
+# Сборка образа идёт через локальный verdaccio (кэш npm-пакетов на хосте).
+# Если он не отвечает — пробуем поднять сами.
+# Адрес можно переопределить: VERDACCIO_URL=http://IP:4873/prefix ./deploy/init.sh
+VERDACCIO_URL="${VERDACCIO_URL:-http://127.0.0.1:4873}"
+ensure_verdaccio() {
+  curl -sf --max-time 3 "${VERDACCIO_URL}/-/ping" >/dev/null 2>&1 && return 0
+
+  local cfg=""
+  for c in \
+    "$HOME/.config/verdaccio/config.yaml" \
+    "$HOME/.config/verdaccio/config.yml" \
+    /etc/verdaccio/config.yaml \
+    /etc/verdaccio/config.yml; do
+    [ -f "$c" ] && cfg="$c" && break
+  done
+
+  if command -v verdaccio >/dev/null 2>&1 && [ -n "$cfg" ]; then
+    echo "verdaccio не отвечает — запускаю (config: $cfg)"
+    nohup verdaccio --config "$cfg" >/tmp/verdaccio.log 2>&1 &
+    local i
+    for i in $(seq 1 30); do
+      sleep 1
+      curl -sf --max-time 2 "${VERDACCIO_URL}/-/ping" >/dev/null 2>&1 && return 0
+    done
+    echo "warn: verdaccio не поднялся за 30с (лог: /tmp/verdaccio.log)" >&2
+  else
+    echo "warn: verdaccio не запущен; бинарь или конфиг не найдены" >&2
+  fi
+  return 1
+}
+
+# Build-шаг npm ci в Dockerfile идёт с --network=host, поэтому видит
+# verdaccio по тому же адресу, что и хост (127.0.0.1:4873 или конкретный
+# bind/path из его конфига — адрес передаётся через NPM_REGISTRY_ARG).
+NPM_REGISTRY_ARG="https://registry.npmjs.org/"
+if ensure_verdaccio; then
+  NPM_REGISTRY_ARG="$VERDACCIO_URL"
+  echo "npm registry для сборки: $NPM_REGISTRY_ARG (verdaccio)"
+fi
+
 # --- docker-compose.yml ----------------------------------------------------
 cat > "$OUT_DIR/docker-compose.yml" <<EOF
 # Сгенерировано deploy/init.sh ($(date -u +%Y-%m-%dT%H:%M:%SZ)).
@@ -130,6 +171,7 @@ services:
       dockerfile: $REPO_DIR/Dockerfile
       args:
         NODE_IMAGE: node:22-bookworm-slim
+        NPM_REGISTRY: $NPM_REGISTRY_ARG
         APP_VERSION: vpn-agents
     image: $IMAGE
     container_name: acp-agenter-acp-ui
