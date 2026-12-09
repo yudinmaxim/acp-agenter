@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 ARG NODE_IMAGE=node:22-alpine
 ARG ALPINE_MIRROR=dl-cdn.alpinelinux.org
-ARG NPM_REGISTRY=http://127.0.0.1:4873
+ARG NPM_REGISTRY=http://172.17.0.1:4873
 ARG APP_VERSION=unknown
 
 FROM ${NODE_IMAGE} AS base
@@ -27,9 +27,11 @@ RUN --mount=type=cache,target=/var/cache/apt \
     fi
 
 COPY package.json package-lock.json ./
-# --network=host: build-step делит netns с хостом и достаёт verdaccio по
-# любому адресу, на котором тот слушает (127.0.0.1, конкретный IP, path-prefix).
-RUN --network=host --mount=type=cache,target=/root/.npm \
+# Build-контейнер достаёт verdaccio через gateway docker0 (172.17.0.1) —
+# deploy/init.sh поднимает TCP-форвардер, если verdaccio слушает только
+# loopback. --network=host в RUN не используем: его запрещает docker-driver
+# buildx, а docker-container driver требует отдельный buildkit-образ.
+RUN --mount=type=cache,target=/root/.npm \
     npm ci \
       --registry="${NPM_REGISTRY}" \
       --fetch-retries=5 \

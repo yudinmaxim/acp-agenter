@@ -150,13 +150,78 @@ ensure_verdaccio() {
   return 1
 }
 
-# Build-шаг npm ci в Dockerfile идёт с --network=host, поэтому видит
-# verdaccio по тому же адресу, что и хост (127.0.0.1:4873 или конкретный
-# bind/path из его конфига — адрес передаётся через NPM_REGISTRY_ARG).
+# Build-шаг npm ci в Dockerfile идёт через обычный bridge docker0, поэтому
+# verdaccio нужно достать по адресу, видимому из build-контейнера. Если он
+# слушает только loopback — поднимаем TCP-форвардер <docker0-ip>:<port> ->
+# 127.0.0.1:<port> (verdaccio сам не перебиндиваем).
+DOCKER_GW=$(ip -4 addr show docker0 2>/dev/null | awk '/inet /{print $2}' | cut -d/ -f1)
+[ -n "$DOCKER_GW" ] || DOCKER_GW=172.17.0.1
+
+VSCH="${VERDACCIO_URL%%://*}"
+VREST="${VERDACCIO_URL#*://}"
+VHOSTPORT="${VREST%%/*}"
+case "$VREST" in */*) VPATH="/${VREST#*/}" ;; *) VPATH="" ;; esac
+VPORT="${VHOSTPORT##*:}"
+[ "$VPORT" != "$VHOSTPORT" ] || VPORT=4873
+BUILD_REGISTRY="${VSCH}://${DOCKER_GW}:${VPORT}${VPATH}"
+
+ensure_registry_forward() {
+  curl -sf --max-time 3 "${BUILD_REGISTRY}/-/ping" >/dev/null 2>&1 && return 0
+
+  if command -v socat >/dev/null 2>&1; then
+    nohup socat "TCP-LISTEN:${VPORT},bind=${DOCKER_GW},fork,reuseaddr" \
+      "TCP:127.0.0.1:${VPORT}" >/tmp/registry-forward.log 2>&1 &
+  elif command -v python3 >/dev/null 2>&1; then
+    cat > /tmp/registry-forward.py <<PY
+import socket, threading
+def pipe(a, b):
+    try:
+        while True:
+            d = a.recv(65536)
+            if not d:
+                break
+            b.sendall(d)
+    except OSError:
+        pass
+    finally:
+        for s in (a, b):
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+srv = socket.socket()
+srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+srv.bind(("${DOCKER_GW}", ${VPORT}))
+srv.listen(64)
+while True:
+    c, _ = srv.accept()
+    u = socket.create_connection(("127.0.0.1", ${VPORT}))
+    threading.Thread(target=pipe, args=(c, u), daemon=True).start()
+    threading.Thread(target=pipe, args=(u, c), daemon=True).start()
+PY
+    nohup python3 /tmp/registry-forward.py >/tmp/registry-forward.log 2>&1 &
+  else
+    echo "warn: нет socat/python3 для форвардера ${DOCKER_GW}:${VPORT}" >&2
+    return 1
+  fi
+
+  local i
+  for i in $(seq 1 10); do
+    sleep 1
+    curl -sf --max-time 2 "${BUILD_REGISTRY}/-/ping" >/dev/null 2>&1 && return 0
+  done
+  echo "warn: форвардер ${DOCKER_GW}:${VPORT} не отвечает (лог: /tmp/registry-forward.log)" >&2
+  return 1
+}
+
 NPM_REGISTRY_ARG="https://registry.npmjs.org/"
 if ensure_verdaccio; then
-  NPM_REGISTRY_ARG="$VERDACCIO_URL"
-  echo "npm registry для сборки: $NPM_REGISTRY_ARG (verdaccio)"
+  if ensure_registry_forward; then
+    NPM_REGISTRY_ARG="$BUILD_REGISTRY"
+    echo "npm registry для сборки: $NPM_REGISTRY_ARG (verdaccio через $DOCKER_GW)"
+  else
+    echo "warn: build-контейнер не достанет verdaccio — npm пойдёт на registry.npmjs.org" >&2
+  fi
 fi
 
 # --- docker-compose.yml ----------------------------------------------------
