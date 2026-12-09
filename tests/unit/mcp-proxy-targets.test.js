@@ -72,8 +72,16 @@ function validateServers(servers) {
       }
     } else if (typeof s.command === "string") {
       // stdio: the live cursor-agent accepts it without an explicit `type`,
-      // inferring it from `command`. env must be an array of {name, value}.
-      if (s.env !== undefined && !Array.isArray(s.env)) return `entry ${i} stdio env must be an array`;
+      // inferring it from `command`. `args` and `env` are required by the ACP
+      // schema even when empty — devin's bundled schema rejects a missing
+      // `env` with -32602 and kills the whole session.
+      if (!Array.isArray(s.args)) return `entry ${i} stdio args must be an array`;
+      if (!Array.isArray(s.env)) return `entry ${i} stdio env must be an array`;
+      for (const e of s.env) {
+        if (!e || typeof e.name !== "string" || typeof e.value !== "string") {
+          return `entry ${i} stdio env must contain {name, value}`;
+        }
+      }
     } else {
       return `entry ${i} has unknown type ${JSON.stringify(s.type)}`;
     }
@@ -236,8 +244,9 @@ describe("buildMcpProxyTargets", () => {
 
     const targets = await buildMcpProxyTargets();
     const sqlang = targets.find((t) => t.name === "sqlang");
-    expect(sqlang).toMatchObject({ command: bin, args: ["mcp"] });
-    // Stdio shape: no `type`, no env object — what the live union accepts.
+    expect(sqlang).toMatchObject({ command: bin, args: ["mcp"], env: [] });
+    // Stdio shape: no `type`, sequence args/env — what the strict ACP union
+    // (devin) accepts. A missing `env` is rejected even when there are no vars.
     expect(validateServers(targets)).toBeNull();
   });
 

@@ -94,6 +94,12 @@ if ! grep -q '^[[:space:]]*sandbox_mode' /home/node/.codex/config.toml 2>/dev/nu
   printf 'sandbox_mode = "%s"\n' "${CODEX_SANDBOX_MODE:-danger-full-access}" >> /home/node/.codex/config.toml
 fi
 chown node:node /home/node/.codex /home/node/.codex/config.toml 2>/dev/null || true
+# Docker may have created ~/.cache as root when wiring the bind mounts below.
+# devin downloads tools into ~/.cache/devin, so a root-owned parent means
+# "Permission denied (os error 13)" on every launch. Non-recursive on purpose:
+# the mounted subdirectories keep their own ownership.
+mkdir -p /home/node/.cache 2>/dev/null
+chown node:node /home/node/.cache 2>/dev/null || true
 EOF
 RUN if command -v apk >/dev/null; then \
       apk add --no-cache su-exec ca-certificates python3 py3-pip git ripgrep; \

@@ -18,6 +18,7 @@ import { resolveSpawnPlan } from "../executors/lib/acpBase.js";
 import { agentSpawnCommand } from "../executors/lib/acpCommon.js";
 import { collectModelCatalog, currentAgentModel } from "../executors/lib/acpBase.js";
 import { getExecutor } from "../executors/index.js";
+import { normalizeAcpMcpServers } from "../../src/lib/mcp/acpServers.js";
 
 const PROTOCOL_VERSION = 1;
 
@@ -69,6 +70,11 @@ export function createChildFactory({ providerId, spec, resolveContext = async ()
    * @returns {Promise<ChildHandle>}
    */
   async function openChild({ cwd, mcpServers, model = "default", resumeSessionId = null, executionMode = "development" }) {
+    // Both session/load and session/new carry `mcpServers`, and every agent
+    // deserializes them through the same union. Fill in the required stdio
+    // fields once here so a bare `{name, command}` entry cannot take down the
+    // whole session on strict agents (devin).
+    const normalizedMcpServers = normalizeAcpMcpServers(mcpServers);
     const spawnCwd = resolveSpawnCwd(cwd);
     if (spawnCwd !== cwd) {
       log("warn", `ACP workspace ${cwd} is not visible here; using ${spawnCwd}`);
@@ -173,7 +179,7 @@ export function createChildFactory({ providerId, spec, resolveContext = async ()
       && initializeResult?.agentCapabilities?.loadSession === true;
 
     if (resumeSessionId && supportsLoadSession) {
-      const loadId = core.sendRpc("session/load", { sessionId: resumeSessionId, cwd: spawnCwd, mcpServers });
+      const loadId = core.sendRpc("session/load", { sessionId: resumeSessionId, cwd: spawnCwd, mcpServers: normalizedMcpServers });
       if (loadId) {
         const loadResponse = await raceSpawn(new Promise((resolve) => {
           const onMessage = (msg) => {
@@ -200,7 +206,7 @@ export function createChildFactory({ providerId, spec, resolveContext = async ()
     }
 
     if (!sessionResult) {
-      const newSessionParams = { cwd: spawnCwd, mcpServers };
+      const newSessionParams = { cwd: spawnCwd, mcpServers: normalizedMcpServers };
       const nativeMode = spec.sessionMode?.values?.[executionMode];
       if (nativeMode && spec.sessionMode.newSessionParam) {
         newSessionParams[spec.sessionMode.newSessionParam] = nativeMode;

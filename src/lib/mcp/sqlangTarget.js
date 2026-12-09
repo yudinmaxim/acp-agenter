@@ -62,5 +62,9 @@ export function sqlangMcpTarget() {
     name: SQLANG_MCP_SERVER_NAME,
     command: bin,
     args: ["mcp"],
+    // `env` is required by the ACP stdio variant even when empty. Omitting it
+    // fails devin's untagged `McpServer` union with -32602 ("data did not match
+    // any variant of untagged enum McpServer"), which kills the whole session.
+    env: [],
   };
 }

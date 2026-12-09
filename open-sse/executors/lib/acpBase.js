@@ -91,6 +91,7 @@ import {
   coerceToolArgs,
   writeClientToolResults,
 } from "./acpClientTools.js";
+import { normalizeAcpMcpServers } from "../../../src/lib/mcp/acpServers.js";
 
 const ACP_URL = "acp://stdio";
 
@@ -640,6 +641,9 @@ export class AcpAgentExecutor extends BaseExecutor {
 
     const providerId = this.providerId;
     const clientVersion = this.config?.version || "1.0";
+    // `start` below is a plain function, so its `this` is not the executor.
+    // Capture the config here (same reason `providerId` is captured).
+    const clientCapabilities = this.acp.clientCapabilities || {};
     const sseStream = new ReadableStream({
       async start(controller) {
         const enc = new TextEncoder();
@@ -1059,10 +1063,10 @@ export class AcpAgentExecutor extends BaseExecutor {
                 // and that mapping is already proven in live runs. Router-level
                 // MCP servers follow, addressed at the proxy rather than at their
                 // upstream so no credential reaches the agent process.
-                mcpServers: [
+                mcpServers: normalizeAcpMcpServers([
                   ...(clientToolsMcp ? [clientToolsMcp] : []),
                   ...(Array.isArray(mcpProxyTargets) ? mcpProxyTargets : []),
-                ],
+                ]),
               }, (id) => { sessionCreateRequestId = id; });
               return;
             }
@@ -1074,10 +1078,10 @@ export class AcpAgentExecutor extends BaseExecutor {
                 resumeAttempted = false;
                 sendRpc("session/new", {
                   cwd: workspaceCwd,
-                  mcpServers: [
+                  mcpServers: normalizeAcpMcpServers([
                     ...(clientToolsMcp ? [clientToolsMcp] : []),
                     ...(Array.isArray(mcpProxyTargets) ? mcpProxyTargets : []),
-                  ],
+                  ]),
                 }, (id) => { sessionCreateRequestId = id; });
                 return;
               }
@@ -1462,7 +1466,7 @@ export class AcpAgentExecutor extends BaseExecutor {
             protocolVersion: 1,
             clientInfo: { name: "AcpAgenter", version: clientVersion },
             capabilities: {},
-            clientCapabilities: this.acp.clientCapabilities || {},
+            clientCapabilities,
           });
         }
       },
