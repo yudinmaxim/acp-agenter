@@ -107,12 +107,28 @@ RUN mkdir -p /app/data && chown -R node:node /app && \
 # Avoid a full distribution upgrade in the runtime image. It makes builds less
 # reproducible and is unrelated to installing the runtime entrypoint helper.
 # codex/CLI-агенты ходят через native-tls и зависят от системных CA-корней.
+RUN cat > /entrypoint.sh <<'EOF'
+#!/bin/sh
+chown -R node:node /app/data /app/data-home 2>/dev/null
+# Codex >=0.115 defaults to a bubblewrap+seccomp sandbox that cannot run inside
+# this container (no userns/mount caps, bind-mounted workspaces — upstream
+# recommends danger-full-access when the container is the boundary). The ACP
+# permission layer still gates every tool call, so the inner sandbox is the
+# second line we deliberately drop. Written at container start because
+# ~/.codex is a runtime bind mount, not image content. Override per-deploy
+# with CODEX_SANDBOX_MODE=workspace-write etc.
+mkdir -p /home/node/.codex 2>/dev/null
+if ! grep -q '^[[:space:]]*sandbox_mode' /home/node/.codex/config.toml 2>/dev/null; then
+  printf 'sandbox_mode = "%s"\n' "${CODEX_SANDBOX_MODE:-danger-full-access}" >> /home/node/.codex/config.toml
+fi
+chown node:node /home/node/.codex /home/node/.codex/config.toml 2>/dev/null || true
+EOF
 RUN if command -v apk >/dev/null; then \
-      apk add --no-cache su-exec ca-certificates python3 py3-pip git; \
-      printf '#!/bin/sh\nchown -R node:node /app/data /app/data-home 2>/dev/null\nexec su-exec node "$@"\n' > /entrypoint.sh; \
+      apk add --no-cache su-exec ca-certificates python3 py3-pip git ripgrep; \
+      printf 'exec su-exec node "$@"\n' >> /entrypoint.sh; \
     else \
       apt-get update && apt-get install -y --no-install-recommends gosu ca-certificates python3 python3-pip python3-venv git bubblewrap ripgrep php-cli php-mbstring php-xml php-curl php-zip php-mysql php-pgsql php-sqlite3 php-bcmath php-intl php-gd composer unzip && rm -rf /var/lib/apt/lists/*; \
-      printf '#!/bin/sh\nchown -R node:node /app/data /app/data-home 2>/dev/null\nexec gosu node "$@"\n' > /entrypoint.sh; \
+      printf 'exec gosu node "$@"\n' >> /entrypoint.sh; \
     fi && chmod +x /entrypoint.sh
 
 # Global CLI analyzers for agent tool-use: vue-tsc/tsc (types), eslint, prettier.
