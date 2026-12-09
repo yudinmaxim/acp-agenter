@@ -123,6 +123,30 @@ RUN if command -v apk >/dev/null; then \
 ENV NPM_CONFIG_PREFIX=/opt/npm-global
 RUN npm install -g typescript @vue/language-server eslint prettier vue-tsc &&     ln -s /opt/npm-global/bin/* /usr/local/bin/
 
+# sqlang CLI: pinned release, sha256-verified. Prebuilt binaries are
+# glibc-only — musl/alpine and exotic arches skip this step, and agents then
+# simply don't get the sqlang MCP (sqlangMcpTarget resolves lazily).
+ARG SQLANG_VERSION=v0.2.0
+ARG SQLANG_SHA256_X86_64=b41cad272355439f33f2bb18a44a09da80d6157cc340b236026a3f23f7fb1324
+ARG SQLANG_SHA256_AARCH64=122804a55154d5f635f4adc0ae089517d1db41e4a59b57159151a7d363ff9b09
+RUN set -eu; \
+    if command -v apk >/dev/null 2>&1; then \
+      echo "sqlang: no musl prebuilt, skipped"; exit 0; \
+    fi; \
+    arch="$(uname -m)"; \
+    case "$arch" in \
+      x86_64) sum="$SQLANG_SHA256_X86_64";; \
+      aarch64|arm64) arch="aarch64"; sum="$SQLANG_SHA256_AARCH64";; \
+      *) echo "sqlang: unsupported arch $arch, skipped"; exit 0;; \
+    esac; \
+    node -e 'fetch(process.argv[1]).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.arrayBuffer()}).then(b=>require("fs").writeFileSync("/tmp/sqlang.tar.gz",Buffer.from(b)))' \
+      "https://github.com/vitalics/sqlang/releases/download/${SQLANG_VERSION}/sqlang-${SQLANG_VERSION}-${arch}-unknown-linux-gnu.tar.gz"; \
+    echo "${sum}  /tmp/sqlang.tar.gz" | sha256sum -c -; \
+    mkdir -p /tmp/sqlang && tar -xzf /tmp/sqlang.tar.gz -C /tmp/sqlang; \
+    bin="$(find /tmp/sqlang -type f -name sqlang | head -1)"; \
+    [ -n "$bin" ] || { echo "sqlang: binary missing from tarball" >&2; exit 1; }; \
+    install -m 755 "$bin" /usr/local/bin/sqlang; \
+    rm -rf /tmp/sqlang /tmp/sqlang.tar.gz
 
 EXPOSE 20128
 

@@ -17,6 +17,9 @@ import path from "node:path";
 
 process.env.DATA_DIR = "/tmp/aag-mcp-targets-test";
 process.env.PORT = "21999";
+// Deterministic sqlang: default to "binary missing"; tests that need it
+// point ACPAGENTER_SQLANG_BIN at a temp file.
+process.env.ACPAGENTER_SQLANG_BIN = "/nonexistent/sqlang";
 
 const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }));
 vi.mock("node:child_process", () => ({ spawn: (...args) => spawnMock(...args) }));
@@ -40,6 +43,10 @@ beforeEach(async () => {
   delete process.env.ACPAGENTER_HOST_RUNNER_PLUGIN;
   delete process.env.HOST_RUNNER_IN_DIR;
   delete process.env.HOST_RUNNER_OUT_DIR;
+  delete process.env.ACPAGENTER_SQLANG_MCP;
+  process.env.ACPAGENTER_SQLANG_BIN = "/nonexistent/sqlang";
+  const { updateSettings } = await import("@/lib/db/repos/settingsRepo.js");
+  await updateSettings({ acpBuiltinMcp: { memory: true, sqlang: true, hostrunner: true } });
 });
 
 /** Mirrors the union cursor-agent enforces, so a bad shape fails the test. */
@@ -220,6 +227,43 @@ describe("buildMcpProxyTargets", () => {
     await repo.createMcpServer({ name: "Jira", url: "https://a.example/mcp", authType: "bearer", authToken: "t" });
     await repo.createMcpServer({ name: "Sentry", url: "https://b.example/mcp" });
     expect(validateServers(await buildMcpProxyTargets())).toBeNull();
+  });
+
+  it("adds sqlang as a stdio target when the binary resolves", async () => {
+    const bin = "/tmp/aag-mcp-targets-test/sqlang";
+    fs.writeFileSync(bin, "");
+    process.env.ACPAGENTER_SQLANG_BIN = bin;
+
+    const targets = await buildMcpProxyTargets();
+    const sqlang = targets.find((t) => t.name === "sqlang");
+    expect(sqlang).toMatchObject({ command: bin, args: ["mcp"] });
+    // Stdio shape: no `type`, no env object — what the live union accepts.
+    expect(validateServers(targets)).toBeNull();
+  });
+
+  it("skips sqlang when the env flag disables it", async () => {
+    const bin = "/tmp/aag-mcp-targets-test/sqlang";
+    fs.writeFileSync(bin, "");
+    process.env.ACPAGENTER_SQLANG_BIN = bin;
+    process.env.ACPAGENTER_SQLANG_MCP = "0";
+
+    expect((await buildMcpProxyTargets()).map((t) => t.name)).not.toContain("sqlang");
+  });
+
+  it("honours the dashboard toggle for built-in stdio servers", async () => {
+    const { updateSettings } = await import("@/lib/db/repos/settingsRepo.js");
+    await updateSettings({
+      acpBuiltinMcp: { memory: true, sqlang: false, hostrunner: false },
+    });
+    const bin = "/tmp/aag-mcp-targets-test/sqlang";
+    fs.writeFileSync(bin, "");
+    process.env.ACPAGENTER_SQLANG_BIN = bin;
+    process.env.ACPAGENTER_HOST_RUNNER = "1";
+    process.env.ACPAGENTER_HOST_RUNNER_PLUGIN = process.execPath;
+
+    const names = (await buildMcpProxyTargets()).map((t) => t.name);
+    expect(names).not.toContain("sqlang");
+    expect(names).not.toContain("hostrunner");
   });
 });
 

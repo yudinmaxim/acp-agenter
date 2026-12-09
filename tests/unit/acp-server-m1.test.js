@@ -18,6 +18,9 @@ import path from "node:path";
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "aag-acp-m1-"));
 process.env.ACPAGENTER_HOST_RUNNER = "0";
 process.env.NINEROUTER_HOST_RUNNER = "0";
+// Pin the sqlang binary lookup to a missing path: a host that happens to
+// have sqlang installed must not leak an extra MCP into assertions.
+process.env.ACPAGENTER_SQLANG_BIN = "/nonexistent/sqlang";
 
 let createAcpServer;
 let upsertAcpDialogue;
@@ -182,6 +185,27 @@ describe("ACP server M1 — session/new", () => {
     expect(registry.url).toContain(`/api/mcp-proxy/${created.server.id}`);
     expect(registry.url).not.toContain("mcp.example.com");
     expect(registry.headers?.[0]?.name).toBeTruthy();
+  });
+
+  it("omits the memory MCP when the dashboard toggle disables it", async () => {
+    const { updateSettings } = await import("../../src/lib/db/repos/settingsRepo.js");
+    await updateSettings({ acpBuiltinMcp: { memory: false } });
+    try {
+      const seen = [];
+      const { server } = harness({
+        openChild: async (opts) => { seen.push(opts); return fakeChild(); },
+      });
+      await init(server);
+      await server.handle({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "session/new",
+        params: { cwd: CWD, mcpServers: [] },
+      });
+      expect(seen[0].mcpServers.map((s) => s.name)).not.toContain("acp-agenter-memory");
+    } finally {
+      await updateSettings({ acpBuiltinMcp: { memory: true, sqlang: true, hostrunner: true } });
+    }
   });
 
   it("keeps five tabs in one project as five separate dialogues (spec G3)", async () => {

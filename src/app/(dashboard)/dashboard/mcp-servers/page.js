@@ -17,6 +17,28 @@ const EMPTY = {
 
 const STATUS_VARIANT = { ok: "success", error: "error", unknown: "default" };
 
+// MCP servers the router injects itself — no registry row, so the toggle
+// lives in settings.acpBuiltinMcp. Missing key = enabled.
+const BUILTIN_MCPS = [
+  {
+    key: "memory",
+    name: "Project memory",
+    desc: "Memory cards, digest injection and the project-structure scanner for ACP sessions.",
+  },
+  {
+    key: "sqlang",
+    name: "SQLang",
+    desc: "Query and refactor source code as SQL (stdio). Needs the sqlang binary on PATH or ACPAGENTER_SQLANG_BIN.",
+  },
+  {
+    key: "hostrunner",
+    name: "Host runner",
+    desc: "Whitelisted host-side commands via queue files. Also requires ACPAGENTER_HOST_RUNNER=1 and mounted queue dirs.",
+  },
+];
+
+const BUILTIN_DEFAULTS = Object.fromEntries(BUILTIN_MCPS.map((m) => [m.key, true]));
+
 export default function McpServersPage() {
   const notify = useNotificationStore();
   const [servers, setServers] = useState([]);
@@ -25,12 +47,20 @@ export default function McpServersPage() {
   const [form, setForm] = useState(EMPTY);
   const [testingId, setTestingId] = useState(null);
   const [toolsOf, setToolsOf] = useState({});
+  const [builtin, setBuiltin] = useState(BUILTIN_DEFAULTS);
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/mcp-servers", { cache: "no-store" });
+      const [res, settingsRes] = await Promise.all([
+        fetch("/api/mcp-servers", { cache: "no-store" }),
+        fetch("/api/settings", { cache: "no-store" }),
+      ]);
       const data = await res.json();
       setServers(data.mcpServers || []);
+      if (settingsRes.ok) {
+        const settings = await settingsRes.json();
+        setBuiltin({ ...BUILTIN_DEFAULTS, ...(settings.acpBuiltinMcp || {}) });
+      }
     } catch {
       notify.error("Failed to load MCP servers");
     } finally {
@@ -38,7 +68,10 @@ export default function McpServersPage() {
     }
   }, [notify]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const id = setTimeout(load, 0);
+    return () => clearTimeout(id);
+  }, [load]);
 
   const openCreate = () => { setForm(EMPTY); setEditing({}); };
   const openEdit = (server) => {
@@ -84,6 +117,25 @@ export default function McpServersPage() {
     }
   };
 
+  const toggleBuiltin = async (key) => {
+    const next = { ...builtin, [key]: !builtin[key] };
+    setBuiltin(next);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ acpBuiltinMcp: next }),
+      });
+      if (!res.ok) {
+        setBuiltin(builtin);
+        notify.error("Failed to save setting");
+      }
+    } catch {
+      setBuiltin(builtin);
+      notify.error("Failed to save setting");
+    }
+  };
+
   const remove = async (server) => {
     try {
       const res = await fetch(`/api/mcp-servers/${server.id}`, { method: "DELETE" });
@@ -112,6 +164,25 @@ export default function McpServersPage() {
         </div>
         <Button onClick={openCreate}>Add server</Button>
       </div>
+
+      <Card>
+        <h2 className="text-sm font-semibold mb-1">Built-in servers</h2>
+        <p className="text-xs text-gray-500 mb-3">
+          Injected into every agent session by the router. On by default; env flags can still
+          disable them at deployment level.
+        </p>
+        <div className="divide-y divide-gray-800">
+          {BUILTIN_MCPS.map((mcp) => (
+            <div key={mcp.key} className="flex items-start justify-between gap-4 py-2 first:pt-0 last:pb-0">
+              <div className="min-w-0">
+                <p className="text-sm font-medium">{mcp.name}</p>
+                <p className="text-xs text-gray-500">{mcp.desc}</p>
+              </div>
+              <Toggle checked={!!builtin[mcp.key]} onChange={() => toggleBuiltin(mcp.key)} />
+            </div>
+          ))}
+        </div>
+      </Card>
 
       {loading ? (
         <Card><p className="text-sm text-gray-500">Loading…</p></Card>

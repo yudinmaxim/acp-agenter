@@ -30,6 +30,7 @@ import { redactSecrets } from "../../src/lib/secretRedaction.js";
 import { addTurnMemory, digestMemory } from "../../src/lib/db/repos/projectMemoryRepo.js";
 import { ensureStructureMemory } from "../../src/lib/memory/projectScanner.js";
 import { memoryMcpTarget } from "../../src/lib/mcp/memoryTarget.js";
+import { isBuiltinMcpEnabled } from "../../src/lib/mcp/builtinMcp.js";
 import { buildMcpProxyTargets } from "../../src/lib/mcp/proxyTargets.js";
 
 // In-flight prompts are mirrored into the shared kv store: the dashboard's
@@ -76,7 +77,9 @@ async function withRouterMcp(mcpServers, cwd) {
     }
   };
   try {
-    push(memoryMcpTarget({ projectRoot: cwd || null }));
+    if (await isBuiltinMcpEnabled("memory")) {
+      push(memoryMcpTarget({ projectRoot: cwd || null }));
+    }
   } catch { /* memory MCP is optional */ }
   try {
     for (const target of await buildMcpProxyTargets()) push(target);

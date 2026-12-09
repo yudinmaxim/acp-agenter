@@ -12,6 +12,9 @@ process.env.PORT = "29999";
 // keep both out of the assertions (real env may enable them).
 process.env.ACPAGENTER_HOST_RUNNER = "0";
 process.env.NINEROUTER_HOST_RUNNER = "0";
+// Same isolation for sqlang: a host-installed binary must not leak into
+// the mcpServers assertions below.
+process.env.ACPAGENTER_SQLANG_BIN = "/nonexistent/sqlang";
 
 let mcp, http, target, proxyKey, repo, createAcpServer, harness;
 
