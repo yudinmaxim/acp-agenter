@@ -25,7 +25,7 @@ import { getAcpDialogueById, getAcpDialogues, upsertAcpDialogue, deleteAcpDialog
 import { trackPendingRequest, saveRequestUsage } from "../../src/lib/usageDb.js";
 import { makeKv } from "../../src/lib/db/helpers/kvStore.js";
 import { agentSkillReceipt, applyAgentSkill, estimateTokens } from "../executors/lib/acpCommon.js";
-import { ACP_PROMPT_STALL_TIMEOUT_MS } from "../config/runtimeConfig.js";
+import { ACP_PROMPT_STALL_TIMEOUT_MS, ACP_TOOL_USE_NOTES } from "../config/runtimeConfig.js";
 import { redactSecrets } from "../../src/lib/secretRedaction.js";
 import { addTurnMemory, digestMemory } from "../../src/lib/db/repos/projectMemoryRepo.js";
 import { ensureStructureMemory } from "../../src/lib/memory/projectScanner.js";
@@ -734,6 +734,15 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       } catch (err) {
         log("warn", `project memory digest unavailable: ${err?.message || err}`);
       }
+    }
+
+    // Standing tool-use notes: once per dialogue, before the mode instruction
+    // and the digest. Agents working through this façade see the same guidance
+    // REST executors get via buildPromptText — keeps it out of every turn's
+    // token bill while staying in context for the whole session.
+    if (!dialogue.toolUseNotesInjected) {
+      dialogue.toolUseNotesInjected = true;
+      effectivePrompt = [{ type: "text", text: `${ACP_TOOL_USE_NOTES}\n\n` }, ...effectivePrompt];
     }
 
     if (dialogue.promptInFlight) return fail(id, INVALID_PARAMS, "session/prompt already in progress");

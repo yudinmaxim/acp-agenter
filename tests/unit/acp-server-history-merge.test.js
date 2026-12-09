@@ -116,10 +116,14 @@ describe("ACP server — cross-provider history merge", () => {
     const sessionId = out[1].result.sessionId;
     const childA = children.get("prov-a");
 
-    // Turn 1 on prov-a: history is empty → prompt goes through untouched.
+    // Turn 1 on prov-a: history is empty → prompt goes through with only the
+    // once-per-dialogue tool-use notes prepended.
     await prompt(server, sessionId, "first question", 3);
     expect(childA.prompts).toHaveLength(1);
-    expect(childA.prompts[0]).toEqual([{ type: "text", text: "first question" }]);
+    expect(childA.prompts[0]).toEqual([
+      { type: "text", text: expect.stringContaining("[Environment notes]") },
+      { type: "text", text: "first question" },
+    ]);
 
     // Park prov-a, open prov-b.
     await server.handle({

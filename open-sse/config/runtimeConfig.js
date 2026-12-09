@@ -106,6 +106,15 @@ export const LEGACY_ACP_PERMISSION_HEADER = "x-9router-acp-permissions";
 // Body-level equivalent of the header, for clients that cannot set headers.
 export const ACP_PERMISSION_BODY_KEY = "acp_permissions";
 
+// Standing tool-use guidance prepended to ACP prompts. Agents kept abandoning
+// turns after a single failed compound command (`pwd && rg --files | head`)
+// — the notes teach the failure modes that look fatal but are not, so the
+// agent reads the real error instead of giving up.
+export const ACP_TOOL_USE_NOTES = `[Environment notes]
+- Shell commands: prefer one simple command per call. Chained (a && b) or piped (a | b) commands are allowed, but if the tool reports a failure, run the stages separately to find the real error — do not retry the same chain blindly.
+- Do not pipe large listings into head: the writer dies with SIGPIPE (exit 141) and the tool reports it as a failure. Narrow the query instead — rg --files <dir>, -g globs, --max-count.
+- A failed tool call is information, not a blocker: read the error, adjust, and continue the task.`;
+
 // Per-request override for the agent options pinned on the provider page
 // ({"mode":"read-only"}). Same layering as ACP permissions: request beats
 // dashboard, and neither is persisted.

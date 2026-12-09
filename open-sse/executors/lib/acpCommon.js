@@ -12,6 +12,7 @@
 import path from "node:path";
 import os from "node:os";
 import fs from "node:fs";
+import { ACP_TOOL_USE_NOTES } from "../../config/runtimeConfig.js";
 
 export function agentSkillReceipt(skill) {
   return skill ? `Using skill: ${skill.id}${skill.name ? ` (${skill.name})` : ""}.\n\n` : "";
@@ -161,7 +162,7 @@ function renderToolSignature(name, description, schema) {
  *   objects or numbers quoted as strings.
  */
 export function buildPromptText(messages, toolDefs = []) {
-  const lines = [];
+  const lines = [ACP_TOOL_USE_NOTES];
 
   // ── Tool definitions (prepended so the model sees them first) ──────────
   if (toolDefs.length) {
