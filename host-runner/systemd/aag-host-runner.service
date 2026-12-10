@@ -5,8 +5,8 @@ ConditionPathExists=%h/.aag-host-runner
 
 [Service]
 Type=simple
-WorkingDirectory=%h/Projects/personal-projects/acp-agenter-max-exp
-ExecStart=/usr/bin/python3 %h/Projects/personal-projects/acp-agenter-max-exp/host-runner/daemon.py --config %h/.aag-host-runner/tools.json --auth %h/.aag-host-runner/auth.json --in %h/.aag-host-runner/in --out %h/.aag-host-runner/out
+WorkingDirectory=__AAG_HOST_RUNNER_DIR__
+ExecStart=/usr/bin/python3 __AAG_HOST_RUNNER_DIR__/daemon.py --config %h/.aag-host-runner/tools.json --auth %h/.aag-host-runner/auth.json --in %h/.aag-host-runner/in --out %h/.aag-host-runner/out
 Restart=on-failure
 RestartSec=2
 # Keep the hardening light: the daemon must be able to write test artifacts and

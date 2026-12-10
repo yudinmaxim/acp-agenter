@@ -2,7 +2,15 @@
 
 ## Онбординг в веб-интерфейсе (вместо мастера в CLI)
 
-- Status: planned (пересмотр 2026-12-03).
+- Status: in progress (2026-12-09). Сделано: heartbeat `daemon.state.json`,
+  `GET /api/host-runner/status`, `GET /api/host-runner/jobs`, `POST
+  /api/host-runner/control` (фиксированные действия → whitelisted tools,
+  мутации за паролем), hostrunner-инструменты `daemon_ctl`/`vpn_switch`/
+  `host_preflight`, страница `/dashboard/onboarding` (Getting Started),
+  postinstall-бутстрап демона в CLI (`cli/hooks/hostRunnerRuntime.js`,
+  systemd-unit с `__AAG_HOST_RUNNER_DIR__`). Осталось: расширить страницу
+  (headroom, ACP-агенты, docker-панель), автоподсказку о мастере при первом
+  запуске, `set-password` через UI не предусмотрен (остаётся `host-runner setup`).
 - Решение: **мастер живёт в дашборде, а не в терминале**. CLI остаётся тонким
   лаунчером.
 

@@ -113,7 +113,12 @@ export async function POST(request) {
       { status: 503 },
     );
   }
-  if (!status.daemon.running) {
+  // A missing heartbeat is not proof of death: daemons built before the
+  // heartbeat existed never write daemon.state.json, and a snapshot proves the
+  // daemon ran at least once. Submit anyway and let the job status tell the
+  // truth — a dead daemon just leaves the job `queued` forever.
+  const degraded = !status.daemon.running;
+  if (degraded && !status.snapshot) {
     return NextResponse.json(
       {
         error:
@@ -141,7 +146,7 @@ export async function POST(request) {
       { tool, args, cwd, requester: `dashboard:${body?.action || tool}` },
       { waitMs: body?.wait === true ? 20_000 : 0 },
     );
-    return NextResponse.json({ ok: true, job: result });
+    return NextResponse.json({ ok: true, degraded, job: result });
   } catch (error) {
     if (error instanceof HostRunnerConfigError) {
       return NextResponse.json(

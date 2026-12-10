@@ -9,6 +9,7 @@ if (process.env.npm_command === "exec") process.exit(0);
 
 const { ensureSqliteRuntime } = require("./sqliteRuntime");
 const { ensureTrayRuntime } = require("./trayRuntime");
+const { ensureHostRunnerRuntime } = require("./hostRunnerRuntime");
 
 try {
   ensureSqliteRuntime({ silent: false });
@@ -21,6 +22,12 @@ try {
   ensureTrayRuntime({ silent: false });
 } catch (e) {
   console.warn(`[acp-agenter] tray runtime skipped: ${e.message}`);
+}
+
+try {
+  ensureHostRunnerRuntime({ silent: false });
+} catch (e) {
+  console.warn(`[acp-agenter] host-runner bootstrap skipped: ${e.message}`);
 }
 
 process.exit(0);

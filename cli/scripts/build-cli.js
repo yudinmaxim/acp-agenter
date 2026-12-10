@@ -321,6 +321,24 @@ function buildCliPackage() {
     console.log("⏭️  No updater files found\n");
   }
 
+  // Step 7c: Bundle host-runner assets (daemon, ctl, tools template, systemd
+  // unit, MCP plugin and helper scripts). postinstall bootstraps the daemon
+  // from these; `acp-agenter host-runner setup` uses the same copies.
+  console.log("7️⃣ c Copying host-runner assets...");
+  const hostRunnerSrc = path.join(rootDir, "host-runner");
+  const hostRunnerDest = path.join(cliDir, "host-runner");
+  if (fs.existsSync(hostRunnerSrc)) {
+    if (fs.existsSync(hostRunnerDest)) fs.rmSync(hostRunnerDest, { recursive: true, force: true });
+    fs.mkdirSync(hostRunnerDest, { recursive: true });
+    for (const entry of fs.readdirSync(hostRunnerSrc, { withFileTypes: true })) {
+      if (entry.name === "__pycache__") continue;
+      copyRecursive(path.join(hostRunnerSrc, entry.name), path.join(hostRunnerDest, entry.name));
+    }
+    console.log("✅ Copied host-runner assets\n");
+  } else {
+    console.log("⏭️  No host-runner directory found\n");
+  }
+
   // Step 8: Build MITM server (config driven - see app/cli/scripts/buildMitm.js)
   console.log("8️⃣  Building MITM server...");
   try {

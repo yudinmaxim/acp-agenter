@@ -263,8 +263,24 @@ export default function OnboardingClient() {
         ) : (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-3 text-sm">
-              <Badge variant={daemon?.running ? "success" : "error"}>
-                {daemon?.running ? "работает" : daemon?.stale ? "протух heartbeat" : "не запущен"}
+              <Badge
+                variant={
+                  daemon?.running
+                    ? "success"
+                    : daemon?.stale
+                      ? "warning"
+                      : status?.snapshot
+                        ? "warning"
+                        : "error"
+                }
+              >
+                {daemon?.running
+                  ? "работает"
+                  : daemon?.stale
+                    ? "heartbeat протух"
+                    : status?.snapshot
+                      ? "старый демон? (нет heartbeat)"
+                      : "не запущен"}
               </Badge>
               {daemon?.pid && <span className="text-text-muted">pid {daemon.pid}</span>}
               {daemon?.uptimeSec != null && (
@@ -302,8 +318,9 @@ export default function OnboardingClient() {
             </div>
             {!daemon?.running && status && (
               <p className="text-xs text-yellow-500/90">
-                Демон не отвечает — действия через очередь не выполнятся. Запусти на хосте:
-                <code className="ml-1">systemctl --user restart aag-host-runner</code>
+                {status.snapshot
+                  ? "Heartbeat отсутствует — либо демон старой сборки, либо мёртв. Если действия висят в queued, перезапусти на хосте: systemctl --user restart aag-host-runner"
+                  : "Демон не отвечает — действия через очередь не выполнятся. Запусти на хосте: systemctl --user restart aag-host-runner"}
               </p>
             )}
           </div>

@@ -84,11 +84,16 @@ if (args[0] === "xai" && args[1] === "video") {
 // Wraps host-runner/hostrunner-ctl: init → set-password → systemd enable.
 if (args[0] === "host-runner" && (args[1] === "setup" || args[1] === "init" || args[1] === "status")) {
   const cmd = args[1];
-  const repoRoot = path.resolve(__dirname, "..");
-  const ctl = path.join(repoRoot, "host-runner", "hostrunner-ctl");
+  // Two layouts: repo checkout (cli/cli.js → ../host-runner) and the npm
+  // package (cli.js at package root → ./host-runner, bundled by build-cli.js).
+  const hostRunnerDir = [
+    path.resolve(__dirname, "..", "host-runner"),
+    path.join(__dirname, "host-runner"),
+  ].find((dir) => fs.existsSync(path.join(dir, "hostrunner-ctl")));
+  const ctl = hostRunnerDir && path.join(hostRunnerDir, "hostrunner-ctl");
   const { spawnSync } = require("child_process");
-  if (!fs.existsSync(ctl)) {
-    console.error(`❌ hostrunner-ctl not found at ${ctl}`);
+  if (!ctl) {
+    console.error("❌ hostrunner-ctl not found — host-runner assets are not bundled in this install");
     process.exit(1);
   }
   if (cmd === "setup") {
@@ -107,11 +112,17 @@ if (args[0] === "host-runner" && (args[1] === "setup" || args[1] === "init" || a
         fs.unlinkSync(legacyUnit);
       }
     } catch {}
-    const unitSrc = path.join(repoRoot, "host-runner", "systemd", "aag-host-runner.service");
+    const unitSrc = path.join(hostRunnerDir, "systemd", "aag-host-runner.service");
     const unitDst = path.join(os.homedir(), ".config", "systemd", "user", "aag-host-runner.service");
     if (fs.existsSync(unitSrc)) {
       fs.mkdirSync(path.dirname(unitDst), { recursive: true });
-      fs.copyFileSync(unitSrc, unitDst);
+      // The unit template carries __AAG_HOST_RUNNER_DIR__ so the same file
+      // works from a repo checkout and from an npm package location.
+      const rendered = fs
+        .readFileSync(unitSrc, "utf8")
+        .split("__AAG_HOST_RUNNER_DIR__")
+        .join(hostRunnerDir);
+      fs.writeFileSync(unitDst, rendered);
       try { execSync("systemctl --user daemon-reload", { stdio: "inherit" }); } catch {}
       try { execSync("systemctl --user enable --now aag-host-runner", { stdio: "inherit" }); } catch (e) {
         console.warn("⚠️  Could not enable systemd service (maybe no systemd). Run manually:");
