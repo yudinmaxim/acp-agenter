@@ -23,6 +23,9 @@ pickers.
 - Child spawn failures (ENOENT, early exit) reject the open-child promise instead of crashing the server
 - `session/load` returns the full picker payload (models + configOptions) so loaded threads keep a selectable model
 - `session/set_config_option` on a lazily-loaded session records the choice for the next prompt instead of erroring
+- MCP servers passed to ACP agents are normalized (`src/lib/mcp/acpServers.js`): stdio entries always carry `args`/`env` arrays — strict ACP schemas (devin-cli ≥3000.14, agent-client-protocol-schema 1.1.0) reject `session/new`/`session/load` with `-32602 Invalid params` when `env` is absent, which previously killed devin sessions entirely
+- Dockerfile runner stage installs system packages (apt/npm -g/sqlang) before copying app artifacts, so those layers stay cached across builds; added `DEBIAN_MIRROR`/`ALPINE_MIRROR` build args for slow mirrors; entrypoint `chown`s `/home/node/.cache` to `node` so devin's tool cache stops hitting permission errors
+- `package-lock.json` is committed and in sync — `npm ci` in the image build no longer fails on a drifting lockfile
 
 # v0.5.99-max-fork (2026-10-09)
 
