@@ -324,7 +324,13 @@ export async function tailLog(id, deps = {}) {
     }
     throw error;
   }
-  const selected = raw.split("\n").slice(-lines).join("\n");
+  // A trailing newline leaves an empty final element — without dropping it,
+  // `slice(-lines)` returns one real line fewer than requested.
+  const rows = raw.split("\n");
+  const trailingNewline = rows[rows.length - 1] === "";
+  if (trailingNewline) rows.pop();
+  let selected = rows.slice(-lines).join("\n");
+  if (trailingNewline && selected) selected += "\n";
   return {
     id,
     log: selected.length > MAX_TAIL_CHARS ? selected.slice(-MAX_TAIL_CHARS) : selected,

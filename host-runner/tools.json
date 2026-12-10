@@ -175,6 +175,31 @@
       "argPattern": "^[A-Za-z0-9_:./=@-]+$",
       "timeoutMs": 600000,
       "maxTimeoutMs": 1800000
+    },
+    "daemon_ctl": {
+      "description": "systemd --user control for the host-runner daemon (status|is-active|start|stop|restart); stop/restart are delayed ~2s so this job can publish its result first",
+      "argv": [
+        "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/daemon-ctl.sh"
+      ],
+      "argPattern": "^(status|is-active|start|stop|restart)$",
+      "timeoutMs": 30000
+    },
+    "vpn_switch": {
+      "description": "VPN channel control for the ~/vpn stack (status|gluetun|singbox); switching recreates containers and drops in-flight requests — expect downtime",
+      "argv": [
+        "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/vpn-switch.sh"
+      ],
+      "argPattern": "^(status|gluetun|singbox)$",
+      "timeoutMs": 600000,
+      "maxTimeoutMs": 900000
+    },
+    "host_preflight": {
+      "description": "Read-only host capability probe (node/python3/docker/compose/systemd-user) printed as JSON — used by the onboarding wizard",
+      "argv": [
+        "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/preflight.sh"
+      ],
+      "allowArgs": false,
+      "timeoutMs": 60000
     }
   }
 }

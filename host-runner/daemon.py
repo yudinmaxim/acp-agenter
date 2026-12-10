@@ -31,6 +31,11 @@ ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 # authenticated separately (see verify_config_mac).
 CONFIG_SUFFIX = ".config.json"
 SNAPSHOT_NAME = "config.snapshot.json"
+STATE_NAME = "daemon.state.json"
+# The dashboard polls this file for liveness; a heartbeat every couple of
+# seconds is fresh enough without rewriting the `out` mount thousands of times
+# a day.
+STATE_INTERVAL_SEC = 2.0
 
 # PBKDF2 cost for the dashboard-password-derived key. Matches the JS side
 # (crypto.pbkdf2Sync) exactly — changing one side without the other makes every
@@ -124,11 +129,25 @@ def merge_bundled_tools(data: dict) -> bool:
         return False
     changed = False
     for name, spec in (template.get("tools") or {}).items():
-        if not name.startswith("docker_") or name in tools:
+        if name in tools or not is_bundled_tool(name):
             continue
         tools[name] = spec
         changed = True
     return changed
+
+
+def is_bundled_tool(name: str) -> bool:
+    """Tools the daemon may self-heal into the live whitelist from the template.
+
+    `docker_*` are generated per-project; the rest are fixed host controls the
+    dashboard and agents rely on (daemon_ctl, vpn_switch, host_preflight).
+    Anything else in the template stays operator-managed.
+    """
+    return name.startswith("docker_") or name in {
+        "daemon_ctl",
+        "vpn_switch",
+        "host_preflight",
+    }
 
 
 def load_config(path: Path) -> dict:
@@ -375,6 +394,36 @@ def file_mtime(path: Path) -> int | None:
         return path.stat().st_mtime_ns
     except OSError:
         return None
+
+
+def publish_daemon_state(
+    out_dir: Path,
+    *,
+    pid: int,
+    started_mono: float,
+    started_iso: str,
+    config_path: Path,
+    auth: dict | None,
+    config: dict,
+) -> None:
+    """Heartbeat the dashboard reads to answer "is the daemon alive".
+
+    `out` is mounted read-only in the container, so this file is the only
+    liveness signal available there — the snapshot alone cannot distinguish a
+    running daemon from a stale file left by a dead one.
+    """
+    write_json_atomic(out_dir, STATE_NAME, {
+        "kind": "daemon_state",
+        "status": "running",
+        "pid": pid,
+        "startedAt": started_iso,
+        "updatedAt": now_iso(),
+        "uptimeSec": round(time.monotonic() - started_mono, 1),
+        "configPath": str(config_path),
+        "authConfigured": auth is not None,
+        "tools": sorted(config["tools"]),
+        "allowedRoots": config["allowedRoots"],
+    })
 
 
 def publish_snapshot(out_dir: Path, config: dict, auth: dict | None, config_path: Path) -> None:
@@ -841,6 +890,29 @@ def main() -> int:
     auth = load_auth(auth_path)
     publish_snapshot(out_dir, config, auth, config_path)
 
+    started_mono = time.monotonic()
+    started_iso = now_iso()
+    last_state_publish = 0.0
+
+    def publish_state_if_due() -> None:
+        nonlocal last_state_publish
+        if time.monotonic() - last_state_publish >= STATE_INTERVAL_SEC:
+            last_state_publish = time.monotonic()
+            try:
+                publish_daemon_state(
+                    out_dir,
+                    pid=os.getpid(),
+                    started_mono=started_mono,
+                    started_iso=started_iso,
+                    config_path=config_path,
+                    auth=load_auth(auth_path),
+                    config=holder.get(),
+                )
+            except OSError as exc:
+                print(f"[hostrunner] cannot publish daemon state: {exc}", flush=True)
+
+    publish_state_if_due()
+
     print(
         f"[hostrunner] watching {in_dir} → {out_dir} "
         f"(tools: {', '.join(config['tools'])}, maxConcurrent={config['maxConcurrent']}, "
@@ -909,6 +981,7 @@ def main() -> int:
                     )
                     future.add_done_callback(log_future_failure)
 
+                publish_state_if_due()
                 time.sleep(current["pollMs"] / 1000)
         except KeyboardInterrupt:
             print("[hostrunner] stopping", flush=True)
