@@ -187,7 +187,10 @@ function validateToolEntry(name, raw) {
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     ...(maxTimeoutMs !== undefined ? { maxTimeoutMs } : {}),
     ...(argPattern ? { argPattern } : {}),
-    ...(allowedCwd ? { allowedCwd } : {}),
+    // An empty list is truthy but means "no restriction" to operators — the
+    // daemon would read it as "no cwd allowed", so drop it and let the tool
+    // inherit allowedRoots instead.
+    ...(allowedCwd?.length ? { allowedCwd } : {}),
     ...(env ? { env } : {}),
   };
 }

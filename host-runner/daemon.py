@@ -233,7 +233,10 @@ def validate_request(request, config: dict) -> dict:
     if not isinstance(cwd, str) or not os.path.isabs(cwd):
         raise ValueError("cwd must be an absolute path")
     real_cwd = os.path.realpath(cwd)
-    roots = [os.path.realpath(os.path.expanduser(str(r))) for r in tool.get("allowedCwd", config["allowedRoots"])]
+    # `or` not `.get(..., default)`: an explicit empty list would otherwise
+    # produce zero roots and reject every cwd — operators write [] to mean
+    # "inherit allowedRoots".
+    roots = [os.path.realpath(os.path.expanduser(str(r))) for r in (tool.get("allowedCwd") or config["allowedRoots"])]
     if not any(is_inside(real_cwd, root) for root in roots):
         raise ValueError(f"cwd {cwd!r} is outside allowedRoots")
 
