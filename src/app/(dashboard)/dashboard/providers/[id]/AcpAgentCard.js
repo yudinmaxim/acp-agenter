@@ -38,6 +38,9 @@ export default function AcpAgentCard({ providerId }) {
   const [installed, setInstalled] = useState(null);
   const [enabled, setEnabled] = useState(true);
   const [catalog, setCatalog] = useState(null);
+  const [codexSkills, setCodexSkills] = useState(null);
+  const [skillFilter, setSkillFilter] = useState("");
+  const [skillsSaving, setSkillsSaving] = useState(false);
   const [enabledModels, setEnabledModels] = useState(null);
   const [defaultModel, setDefaultModel] = useState(null);
   const [modelNames, setModelNames] = useState({});
@@ -72,6 +75,46 @@ export default function AcpAgentCard({ providerId }) {
   useEffect(() => {
     Promise.resolve().then(load);
   }, [load]);
+
+  const isCodex = providerId === "codex-acp";
+
+  const loadSkills = useCallback(async () => {
+    if (!isCodex) return;
+    try {
+      const res = await fetch(`/api/acp-agents/${encodeURIComponent(providerId)}/skills`, { cache: "no-store" });
+      if (!res.ok) return;
+      setCodexSkills(await res.json());
+    } catch {
+      /* skills section stays hidden */
+    }
+  }, [providerId, isCodex]);
+
+  useEffect(() => {
+    Promise.resolve().then(loadSkills);
+  }, [loadSkills]);
+
+  const saveSkill = useCallback(
+    async (body) => {
+      setSkillsSaving(true);
+      setError(null);
+      try {
+        const res = await fetch(`/api/acp-agents/${encodeURIComponent(providerId)}/skills`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          setError(data?.error || `Could not update skills (HTTP ${res.status})`);
+          return;
+        }
+        await loadSkills();
+      } finally {
+        setSkillsSaving(false);
+      }
+    },
+    [providerId, loadSkills],
+  );
 
   const sync = useCallback(async () => {
     setSyncing(true);
@@ -317,6 +360,96 @@ export default function AcpAgentCard({ providerId }) {
         </div>
 
         </>
+      )}
+
+      {isCodex && codexSkills && (
+        <div className="mt-5 rounded-lg border border-surface-3 p-3">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm font-medium text-text-main">Codex skills</p>
+            <span className="text-xs text-text-muted">
+              {codexSkills.skills.filter((s) => s.enabled).length}/{codexSkills.skills.length} enabled
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-text-muted">
+            Skills Codex loads into every session — the catalog itself costs context tokens on each
+            request. Disabled skills stay on disk; Codex skips them via{" "}
+            <code className="font-mono">config.toml</code>.
+          </p>
+
+          <div className="mt-2">
+            <Toggle
+              label="Include skills catalog in model context"
+              description="skills.include_instructions — off hides the whole list from the model (skills stay invocable by name)."
+              checked={codexSkills.settings?.includeInstructions !== false}
+              disabled={skillsSaving}
+              onChange={(value) => saveSkill({ setting: { key: "include_instructions", value } })}
+            />
+          </div>
+
+          {codexSkills.plugins?.length > 0 && (
+            <div className="mt-3">
+              <p className="text-xs font-medium text-text-muted">Plugins</p>
+              <div className="mt-1 flex flex-col gap-1">
+                {codexSkills.plugins.map((plugin) => (
+                  <div key={plugin.id} className="flex items-center gap-3 rounded border border-border px-2 py-1.5">
+                    <button
+                      type="button"
+                      disabled={skillsSaving}
+                      onClick={() => saveSkill({ plugin: { id: plugin.id, enabled: !plugin.enabled } })}
+                      className={`rounded px-2 py-0.5 text-xs font-medium ${plugin.enabled ? "bg-success/15 text-success" : "bg-bg-subtle text-text-muted"}`}
+                    >
+                      {plugin.enabled ? "Вкл" : "Выкл"}
+                    </button>
+                    <span className="flex-1 min-w-0 text-xs truncate">{plugin.name}</span>
+                    <span className="text-xs text-text-muted">{plugin.skillCount} skills</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <input
+            value={skillFilter}
+            onChange={(e) => setSkillFilter(e.target.value)}
+            placeholder="Filter skills…"
+            className="mt-3 w-full rounded border border-border bg-transparent px-2 py-1 text-xs"
+          />
+          <div className="mt-2 max-h-72 overflow-y-auto flex flex-col gap-1">
+            {codexSkills.skills
+              .filter((s) => {
+                const q = skillFilter.trim().toLowerCase();
+                if (!q) return true;
+                return s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q) || s.source.includes(q);
+              })
+              .map((skill) => (
+                <div key={skill.path} className="flex items-start gap-2 rounded border border-border px-2 py-1.5">
+                  <input
+                    type="checkbox"
+                    checked={skill.enabled}
+                    disabled={skillsSaving}
+                    onChange={(e) => saveSkill({ skill: { path: skill.path, enabled: e.target.checked } })}
+                    className="mt-1"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className={`text-xs font-medium truncate ${skill.enabled ? "text-text-main" : "text-text-muted line-through"}`}>
+                        {skill.name}
+                      </span>
+                      <Badge variant={skill.source === "system" ? "default" : skill.source === "plugin" ? "info" : "success"} size="sm">
+                        {skill.source}
+                      </Badge>
+                    </div>
+                    {skill.description && (
+                      <p className="text-xs text-text-muted line-clamp-2">{skill.description}</p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            {codexSkills.skills.length === 0 && (
+              <p className="text-xs text-text-muted">No skills found under {codexSkills.codexHome}.</p>
+            )}
+          </div>
+        </div>
       )}
     </Card>
   );
