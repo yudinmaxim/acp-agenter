@@ -38,7 +38,7 @@ export default function AcpAgentCard({ providerId }) {
   const [installed, setInstalled] = useState(null);
   const [enabled, setEnabled] = useState(true);
   const [catalog, setCatalog] = useState(null);
-  const [codexSkills, setCodexSkills] = useState(null);
+  const [agentSkills, setAgentSkills] = useState(null);
   const [skillFilter, setSkillFilter] = useState("");
   const [skillsSaving, setSkillsSaving] = useState(false);
   const [enabledModels, setEnabledModels] = useState(null);
@@ -79,15 +79,17 @@ export default function AcpAgentCard({ providerId }) {
   const isCodex = providerId === "codex-acp";
 
   const loadSkills = useCallback(async () => {
-    if (!isCodex) return;
     try {
       const res = await fetch(`/api/acp-agents/${encodeURIComponent(providerId)}/skills`, { cache: "no-store" });
-      if (!res.ok) return;
-      setCodexSkills(await res.json());
+      if (!res.ok) {
+        setAgentSkills(null);
+        return;
+      }
+      setAgentSkills(await res.json());
     } catch {
       /* skills section stays hidden */
     }
-  }, [providerId, isCodex]);
+  }, [providerId]);
 
   useEffect(() => {
     Promise.resolve().then(loadSkills);
@@ -362,35 +364,45 @@ export default function AcpAgentCard({ providerId }) {
         </>
       )}
 
-      {isCodex && codexSkills && (
+      {agentSkills && (
         <div className="mt-5 rounded-lg border border-surface-3 p-3">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-sm font-medium text-text-main">Codex skills</p>
+            <p className="text-sm font-medium text-text-main">
+              {isCodex ? "Codex skills" : `${providerId} skills`}
+            </p>
             <span className="text-xs text-text-muted">
-              {codexSkills.skills.filter((s) => s.enabled).length}/{codexSkills.skills.length} enabled
+              {agentSkills.skills.filter((s) => s.enabled).length}/{agentSkills.skills.length} enabled
             </span>
           </div>
           <p className="mt-1 text-xs text-text-muted">
-            Skills Codex loads into every session — the catalog itself costs context tokens on each
-            request. Disabled skills stay on disk; Codex skips them via{" "}
-            <code className="font-mono">config.toml</code>.
+            Skills the agent loads into sessions — the catalog itself costs context tokens on each
+            request. Disabled skills stay on disk; the agent skips them via its own config.
+            {agentSkills.readonly && " This agent has no per-skill toggle — list is read-only."}
           </p>
+          {agentSkills.note && <p className="mt-1 text-xs text-yellow-500">{agentSkills.note}</p>}
+          {agentSkills.parseError && (
+            <p className="mt-1 text-xs text-red-500">
+              Config file exists but is not plain JSON — toggles are disabled until it parses.
+            </p>
+          )}
 
-          <div className="mt-2">
-            <Toggle
-              label="Include skills catalog in model context"
-              description="skills.include_instructions — off hides the whole list from the model (skills stay invocable by name)."
-              checked={codexSkills.settings?.includeInstructions !== false}
-              disabled={skillsSaving}
-              onChange={(value) => saveSkill({ setting: { key: "include_instructions", value } })}
-            />
-          </div>
+          {isCodex && (
+            <div className="mt-2">
+              <Toggle
+                label="Include skills catalog in model context"
+                description="skills.include_instructions — off hides the whole list from the model (skills stay invocable by name)."
+                checked={agentSkills.settings?.includeInstructions !== false}
+                disabled={skillsSaving}
+                onChange={(value) => saveSkill({ setting: { key: "include_instructions", value } })}
+              />
+            </div>
+          )}
 
-          {codexSkills.plugins?.length > 0 && (
+          {isCodex && agentSkills.plugins?.length > 0 && (
             <div className="mt-3">
               <p className="text-xs font-medium text-text-muted">Plugins</p>
               <div className="mt-1 flex flex-col gap-1">
-                {codexSkills.plugins.map((plugin) => (
+                {agentSkills.plugins.map((plugin) => (
                   <div key={plugin.id} className="flex items-center gap-3 rounded border border-border px-2 py-1.5">
                     <button
                       type="button"
@@ -408,6 +420,27 @@ export default function AcpAgentCard({ providerId }) {
             </div>
           )}
 
+          {agentSkills.sources?.length > 0 && (
+            <div className="mt-3">
+              <p className="text-xs font-medium text-text-muted">Imported skill sources</p>
+              <div className="mt-1 flex flex-col gap-1">
+                {agentSkills.sources.map((src) => (
+                  <div key={src.key} className="flex items-center gap-3 rounded border border-border px-2 py-1.5">
+                    <button
+                      type="button"
+                      disabled={skillsSaving}
+                      onClick={() => saveSkill({ source: { key: src.key, enabled: !src.enabled } })}
+                      className={`rounded px-2 py-0.5 text-xs font-medium ${src.enabled ? "bg-success/15 text-success" : "bg-bg-subtle text-text-muted"}`}
+                    >
+                      {src.enabled ? "Вкл" : "Выкл"}
+                    </button>
+                    <span className="flex-1 min-w-0 text-xs truncate">{src.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <input
             value={skillFilter}
             onChange={(e) => setSkillFilter(e.target.value)}
@@ -415,19 +448,23 @@ export default function AcpAgentCard({ providerId }) {
             className="mt-3 w-full rounded border border-border bg-transparent px-2 py-1 text-xs"
           />
           <div className="mt-2 max-h-72 overflow-y-auto flex flex-col gap-1">
-            {codexSkills.skills
+            {agentSkills.skills
               .filter((s) => {
                 const q = skillFilter.trim().toLowerCase();
                 if (!q) return true;
                 return s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q) || s.source.includes(q);
               })
               .map((skill) => (
-                <div key={skill.path} className="flex items-start gap-2 rounded border border-border px-2 py-1.5">
+                <div key={skill.path || skill.name} className="flex items-start gap-2 rounded border border-border px-2 py-1.5">
                   <input
                     type="checkbox"
                     checked={skill.enabled}
-                    disabled={skillsSaving}
-                    onChange={(e) => saveSkill({ skill: { path: skill.path, enabled: e.target.checked } })}
+                    disabled={skillsSaving || agentSkills.readonly || agentSkills.parseError}
+                    onChange={(e) =>
+                      isCodex
+                        ? saveSkill({ skill: { path: skill.path, enabled: e.target.checked } })
+                        : saveSkill({ skill: { name: skill.name, enabled: e.target.checked } })
+                    }
                     className="mt-1"
                   />
                   <div className="flex-1 min-w-0">
@@ -438,6 +475,9 @@ export default function AcpAgentCard({ providerId }) {
                       <Badge variant={skill.source === "system" ? "default" : skill.source === "plugin" ? "info" : "success"} size="sm">
                         {skill.source}
                       </Badge>
+                      {skill.disabledBy && (
+                        <span className="text-xs text-text-muted">via {skill.disabledBy}</span>
+                      )}
                     </div>
                     {skill.description && (
                       <p className="text-xs text-text-muted line-clamp-2">{skill.description}</p>
@@ -445,8 +485,8 @@ export default function AcpAgentCard({ providerId }) {
                   </div>
                 </div>
               ))}
-            {codexSkills.skills.length === 0 && (
-              <p className="text-xs text-text-muted">No skills found under {codexSkills.codexHome}.</p>
+            {agentSkills.skills.length === 0 && (
+              <p className="text-xs text-text-muted">No skills found.</p>
             )}
           </div>
         </div>
