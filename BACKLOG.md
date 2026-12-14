@@ -154,7 +154,9 @@
 
 ## Koda ACP: routing outside the VPN
 
-- Status: in progress (2026-11-30).
+- Status: done (2026-12-14). Koda работает — трафик идёт через `koda-proxy`
+  (отдельный контейнер с прямой сетью, без VPN), `KODA_PROXY`/`HTTP_PROXY`/
+  `HTTPS_PROXY` инжектятся через compose env.
 - Revisit whether Koda CLI traffic can be routed outside the VPN while keeping
   the rest of AcpAgenter's traffic in its current VPN network namespace.
 - Current diagnostic clue: Koda starts and opens an ACP session, but its
