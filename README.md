@@ -17,8 +17,9 @@
 > ## 🧭 AcpAgenter — это форк проекта decolua
 >
 > Репозиторий `yudinmaxim/acp-agenter`, рабочая ветка `acp-experiments`;
-> пакет, CLI и образ называются `acp-agenter`. Апстрим — проект `decolua`
-> (github.com/decolua), лицензия MIT, copyright остаётся за авторами апстрима.
+> пакет, CLI и образ называются `acp-agenter`. Апстрим — проект
+> [decolua/9router](https://github.com/decolua/9router), лицензия MIT,
+> copyright остаётся за авторами апстрима.
 >
 > ### Что добавлено в форке
 >
