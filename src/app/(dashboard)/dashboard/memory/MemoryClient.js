@@ -74,6 +74,8 @@ export default function MemoryClient() {
   const [addForm, setAddForm] = useState({ kind: "note", title: "", content: "" });
   const [addBusy, setAddBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [cleanupConfirm, setCleanupConfirm] = useState(false);
+  const [notice, setNotice] = useState("");
   const [rowBusy, setRowBusy] = useState({});
   const requestSeq = useRef(0);
 
@@ -176,6 +178,31 @@ export default function MemoryClient() {
       setError(String(err?.message || err));
     } finally {
       setRowLoading(deleteTarget?.id, false);
+    }
+  };
+
+  const cleanupJunk = async () => {
+    setRowBusy((prev) => ({ ...prev, cleanup: true }));
+    setNotice("");
+    try {
+      const res = await fetch("/api/project-memory/cleanup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      setCleanupConfirm(false);
+      setNotice(
+        data.removed > 0
+          ? `Removed ${data.removed} junk turn${data.removed === 1 ? "" : "s"} (давай/продолжай/кидай коммит…).`
+          : "No junk turns found.",
+      );
+      await loadRows();
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally {
+      setRowBusy((prev) => ({ ...prev, cleanup: false }));
     }
   };
 
@@ -312,6 +339,12 @@ export default function MemoryClient() {
         </div>
       )}
 
+      {notice && (
+        <div className="rounded-[10px] bg-green-500/10 border border-green-500/30 px-4 py-3 text-sm text-green-700 dark:text-green-400">
+          {notice}
+        </div>
+      )}
+
       {project && (
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" size="sm" icon="note_add" onClick={() => setAdding((v) => !v)}>
@@ -328,6 +361,15 @@ export default function MemoryClient() {
             onClick={rescan}
           >
             Rescan structure
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="cleaning_services"
+            loading={Boolean(rowBusy.cleanup)}
+            onClick={() => setCleanupConfirm(true)}
+          >
+            Clean junk turns
           </Button>
         </div>
       )}
@@ -492,6 +534,15 @@ export default function MemoryClient() {
         title="Delete memory"
         message={`Delete “${deleteTarget ? rowTitle(deleteTarget) : ""}”? This cannot be undone.`}
         confirmText="Delete"
+      />
+
+      <ConfirmModal
+        isOpen={cleanupConfirm}
+        onClose={() => setCleanupConfirm(false)}
+        onConfirm={cleanupJunk}
+        title="Clean junk turns"
+        message="Delete auto-harvested turns whose prompt is only filler (давай, продолжай, кидай коммит…)? Project facts, decisions and meaningful turns stay."
+        confirmText="Clean"
       />
     </div>
   );

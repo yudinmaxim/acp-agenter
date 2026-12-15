@@ -123,6 +123,90 @@ describe("projectMemoryRepo", () => {
   });
 });
 
+describe("turn quality filter and cleanup", () => {
+  it("classifies filler/continuation prompts as low value", async () => {
+    const { isLowValuePrompt } = await import("../../src/lib/memory/turnFilter.js");
+    for (const text of [
+      "давай", "продолжай", "кидай коммит", "давай, продолжай!", "ок", "спасибо",
+      "continue", "let's go", "% давай", "длай коммит", "ltkfq rjvvbn", "hi", "test",
+    ]) {
+      expect(isLowValuePrompt(text), text).toBe(true);
+    }
+    for (const text of [
+      "давай что у нас в планах дальше?", "добавь Reasoning Level",
+      "запусти тесты и покажи ошибки", "fix the memory cleanup bug",
+      "d j,otv cltkfq dc`? xnj vj;yj b ajhvbheq yjdsq cgbcjr",
+    ]) {
+      expect(isLowValuePrompt(text), text).toBe(false);
+    }
+  });
+
+  it("does not harvest filler prompts as turns", async () => {
+    const root = "/tmp/turn-filter-harvest";
+    const skipped = await repo.addTurnMemory({
+      zedSessionId: "s-filter", projectRoot: root, provider: "prov-a",
+      userText: "продолжай", assistantText: "сделал много полезного", historyIndex: 1,
+    });
+    expect(skipped).toBeNull();
+    const kept = await repo.addTurnMemory({
+      zedSessionId: "s-filter", projectRoot: root, provider: "prov-a",
+      userText: "добавь фильтр мусорных ходов в память", assistantText: "готово", historyIndex: 2,
+    });
+    expect(kept).not.toBeNull();
+    const rows = await repo.listMemory({ projectRoot: root, scope: "thread", kind: "turn" });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].title).toContain("фильтр");
+  });
+
+  it("cleanupJunkTurns removes legacy junk turns and keeps meaningful ones", async () => {
+    const root = "/tmp/turn-filter-cleanup";
+    const { isLowValuePrompt } = await import("../../src/lib/memory/turnFilter.js");
+    expect(isLowValuePrompt("кидай коммит")).toBe(true);
+    await repo.addMemory({
+      projectRoot: root, scope: "thread", kind: "turn", title: "продолжай",
+      content: "User: продолжай\nAssistant: ок", sourceRef: "legacy-s:1",
+    });
+    await repo.addMemory({
+      projectRoot: root, scope: "thread", kind: "turn", title: "кидай коммит",
+      content: "User: кидай коммит\nAssistant: закоммитил", sourceRef: "legacy-s:2",
+    });
+    await repo.addMemory({
+      projectRoot: root, scope: "thread", kind: "turn", title: "починил парсер памяти",
+      content: "User: починил парсер памяти\nAssistant: готово", sourceRef: "legacy-s:3",
+    });
+    await repo.addMemory({
+      projectRoot: root, scope: "project", kind: "fact", title: "порт приложения",
+      content: "Порт приложения — 20130",
+    });
+
+    const dry = await repo.cleanupJunkTurns({ projectRoot: root, dryRun: true });
+    expect(dry.matched).toBe(2);
+    expect(dry.removed).toBe(0);
+
+    const res = await repo.cleanupJunkTurns({ projectRoot: root });
+    expect(res.removed).toBe(2);
+    const remaining = await repo.listMemory({ projectRoot: root, status: null });
+    expect(remaining).toHaveLength(2);
+    expect(remaining.some((m) => m.title === "починил парсер памяти")).toBe(true);
+    expect(remaining.some((m) => m.kind === "fact")).toBe(true);
+  });
+
+  it("digest skips legacy junk turns even before cleanup", async () => {
+    const root = "/tmp/turn-filter-digest";
+    await repo.addMemory({
+      projectRoot: root, scope: "thread", kind: "turn", title: "продолжай",
+      content: "User: продолжай\nAssistant: болтовня", sourceRef: "legacy-d:1",
+    });
+    await repo.addMemory({
+      projectRoot: root, scope: "thread", kind: "turn", title: "починил сборку проекта",
+      content: "User: починил сборку проекта\nAssistant: тесты зеленые", sourceRef: "legacy-d:2",
+    });
+    const digest = await repo.digestMemory({ projectRoot: root });
+    expect(digest).toContain("починил сборку проекта");
+    expect(digest).not.toContain("продолжай");
+  });
+});
+
 describe("ACP harvest + digest injection", () => {
   const MODELS = () => [
     { modelId: "prov-a/model-a", name: "A" },
@@ -159,6 +243,10 @@ describe("ACP harvest + digest injection", () => {
     await s2.handle(req(4, "session/prompt", { sessionId: sid2, prompt: [{ type: "text", text: "ещё" }] }));
     const secondPromptText = reg2.get("prov-a").prompts[1].map((b) => b.text || "").join("\n");
     expect(secondPromptText).not.toContain("[Project memory");
+
+    // Filler prompts ("продолжай", "ещё") must not be harvested as turns.
+    const turnsAfter = await repo.listMemory({ projectRoot: CWD, scope: "thread", kind: "turn" });
+    expect(turnsAfter.filter((m) => m.zedSessionId === sid2)).toHaveLength(0);
   });
 
   it("cancelled turns are not harvested", async () => {

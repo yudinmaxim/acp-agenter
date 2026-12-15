@@ -13,6 +13,7 @@
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 import { redactSecrets } from "../../secretRedaction.js";
+import { isLowValuePrompt, isLowValueTurnRow } from "../../memory/turnFilter.js";
 
 const SCOPES = new Set(["project", "thread"]);
 const FTS_MIN_TOKEN = 3;
@@ -113,7 +114,9 @@ export async function addMemory({
 export async function addTurnMemory({ zedSessionId, projectRoot, provider, userText, assistantText, historyIndex }) {
   const user = (userText || "").slice(0, 2000);
   const assistant = (assistantText || "").slice(0, 4000);
-  if (!user && !assistant) return null;
+  // Skip bare acknowledgements/continuations ("давай", "продолжай",
+  // "кидай коммит"): they pollute recent-work memory without adding facts.
+  if (!user || isLowValuePrompt(user)) return null;
   const content = `User: ${user}\nAssistant: ${assistant}`;
   return addMemory({
     projectRoot,
@@ -229,9 +232,29 @@ export async function updateMemoryStatus(id, status) {
 export async function removeMemory(id) {
   const db = await getAdapter();
   db.run("DELETE FROM projectMemory WHERE id = ?", [id]);
-  if (ftsAvailable) {
+  if (await ensureFts(db)) {
     try { db.run("DELETE FROM projectMemoryFts WHERE rowid = ?", [id]); } catch {}
   }
+}
+
+/**
+ * Delete auto-harvested turns whose prompt is only filler ("давай",
+ * "продолжай", "кидай коммит"). Manual cleanup for rows harvested before the
+ * write-time filter was added; dryRun only reports the matched ids.
+ */
+export async function cleanupJunkTurns({ projectRoot, dryRun = false } = {}) {
+  if (!projectRoot) throw new Error("cleanupJunkTurns requires projectRoot");
+  const db = await getAdapter();
+  const rows = db.all(
+    "SELECT * FROM projectMemory WHERE projectRoot = ? AND scope = 'thread' AND kind = 'turn'",
+    [projectRoot],
+  );
+  const ids = rows
+    .filter((row) => isLowValueTurnRow(rowToMemory(row)))
+    .map((row) => row.id);
+  if (dryRun) return { matched: ids.length, removed: 0, ids };
+  for (const id of ids) await removeMemory(id);
+  return { matched: ids.length, removed: ids.length, ids };
 }
 
 /**
@@ -241,7 +264,15 @@ export async function removeMemory(id) {
  */
 export async function digestMemory({ projectRoot, maxChars = 1800, turnLimit = 8 } = {}) {
   const project = await listMemory({ projectRoot, scope: "project", limit: 20 });
-  const turns = await listMemory({ projectRoot, scope: "thread", kind: "turn", limit: turnLimit });
+  // Fetch a wider window before filtering: if the newest rows are all junk,
+  // older meaningful turns should still fill the budget.
+  const recentTurns = await listMemory({
+    projectRoot,
+    scope: "thread",
+    kind: "turn",
+    limit: Math.max(turnLimit * 5, 50),
+  });
+  const turns = recentTurns.filter((m) => !isLowValueTurnRow(m)).slice(0, turnLimit);
   // The structure card is a one-screen map, not a fact: keep it first and
   // bounded so it does not crowd decisions and facts out of the budget.
   const structure = project.filter((m) => m.kind === "structure");
