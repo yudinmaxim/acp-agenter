@@ -26,6 +26,8 @@ pickers.
 - MCP servers passed to ACP agents are normalized (`src/lib/mcp/acpServers.js`): stdio entries always carry `args`/`env` arrays — strict ACP schemas (devin-cli ≥3000.14, agent-client-protocol-schema 1.1.0) reject `session/new`/`session/load` with `-32602 Invalid params` when `env` is absent, which previously killed devin sessions entirely
 - Dockerfile runner stage installs system packages (apt/npm -g/sqlang) before copying app artifacts, so those layers stay cached across builds; added `DEBIAN_MIRROR`/`ALPINE_MIRROR` build args for slow mirrors; entrypoint `chown`s `/home/node/.cache` to `node` so devin's tool cache stops hitting permission errors
 - `package-lock.json` is committed and in sync — `npm ci` in the image build no longer fails on a drifting lockfile
+- Codex shell tools no longer die with `bwrap: Can't mount proc on /newroot/proc`: `codex-acp` sends `sandbox_mode=danger-full-access` per session via `CODEX_CONFIG`, and the entrypoint now puts the key in the ROOT TOML table (the old EOF append landed inside the last `[table]`, so Codex never saw it) while removing the misplaced copy from the shared `~/.codex/config.toml`
+- Docker image ships `pypdf` in `/opt/acp-pdf` with `PYTHONPATH` set, plus a `/tmp/resume-pdf-reader` compatibility symlink — agents can parse PDFs without installing anything at session start
 
 # v0.5.99-max-fork (2026-10-09)
 

@@ -88,11 +88,11 @@ chown -R node:node /app/data /app/data-home 2>/dev/null
 # permission layer still gates every tool call, so the inner sandbox is the
 # second line we deliberately drop. Written at container start because
 # ~/.codex is a runtime bind mount, not image content. Override per-deploy
-# with CODEX_SANDBOX_MODE=workspace-write etc.
+# with CODEX_SANDBOX_MODE=workspace-write etc. Every ACP session additionally
+# carries the override via CODEX_CONFIG (see executors/codex-acp.js), so a
+# later rewrite of config.toml cannot bring bwrap back.
 mkdir -p /home/node/.codex 2>/dev/null
-if ! grep -q '^[[:space:]]*sandbox_mode' /home/node/.codex/config.toml 2>/dev/null; then
-  printf 'sandbox_mode = "%s"\n' "${CODEX_SANDBOX_MODE:-danger-full-access}" >> /home/node/.codex/config.toml
-fi
+node /usr/local/lib/acp-agenter/ensure-codex-sandbox.mjs || true
 chown node:node /home/node/.codex /home/node/.codex/config.toml 2>/dev/null || true
 # Docker may have created ~/.cache as root when wiring the bind mounts below.
 # devin downloads tools into ~/.cache/devin, so a root-owned parent means
@@ -100,6 +100,9 @@ chown node:node /home/node/.codex /home/node/.codex/config.toml 2>/dev/null || t
 # the mounted subdirectories keep their own ownership.
 mkdir -p /home/node/.cache 2>/dev/null
 chown node:node /home/node/.cache 2>/dev/null || true
+# Legacy path used by document-reading snippets; the real package lives in
+# /opt/acp-pdf and is on PYTHONPATH, so this is only a compatibility alias.
+ln -sfn /opt/acp-pdf /tmp/resume-pdf-reader 2>/dev/null || true
 EOF
 RUN if command -v apk >/dev/null; then \
       apk add --no-cache su-exec ca-certificates python3 py3-pip git ripgrep; \
@@ -108,6 +111,16 @@ RUN if command -v apk >/dev/null; then \
       apt-get update && apt-get install -y --no-install-recommends gosu ca-certificates python3 python3-pip python3-venv git bubblewrap ripgrep php-cli php-mbstring php-xml php-curl php-zip php-mysql php-pgsql php-sqlite3 php-bcmath php-intl php-gd composer unzip && rm -rf /var/lib/apt/lists/*; \
       printf 'exec gosu node "$@"\n' >> /entrypoint.sh; \
     fi && chmod +x /entrypoint.sh
+
+# PDF parser for agent tool-use (resume/CV and document workflows). Installed
+# into the image rather than /tmp: restarts must not wipe it, and agents must
+# not need network access at session start. PYTHONPATH makes `import pypdf`
+# work for every agent; the /tmp/resume-pdf-reader symlink below is for scripts
+# that hardcode that path.
+ARG PYPDF_VERSION=7.3.1
+RUN python3 -m pip install --no-cache-dir --no-user --target /opt/acp-pdf "pypdf==${PYPDF_VERSION}" && \
+    chmod -R a+rX /opt/acp-pdf
+ENV PYTHONPATH=/opt/acp-pdf
 
 # Global CLI analyzers for agent tool-use: vue-tsc/tsc (types), eslint, prettier.
 # A dedicated prefix keeps npm -g off the read-only nvm mount from the host;
@@ -158,6 +171,8 @@ COPY --from=builder /app/src/mitm ./src/mitm
 # ACP WebSocket bridge and custom-server import src/lib (DB repos, agent
 # settings) and src/sse/services (auth) at runtime; tracing omits them.
 COPY --from=builder /app/src/lib ./src/lib
+# Entrypoint helper: keeps Codex's sandbox_mode in the root TOML table.
+COPY --from=builder /app/scripts/ensure-codex-sandbox.mjs /usr/local/lib/acp-agenter/ensure-codex-sandbox.mjs
 COPY --from=builder /app/src/sse ./src/sse
 COPY --from=builder /app/src/shared ./src/shared
 COPY --from=builder /app/src/models ./src/models

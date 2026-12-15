@@ -23,6 +23,45 @@ import { resolveInstalledBin } from "./lib/acpStatus.js";
 
 const PROVIDER_ID = "codex-acp";
 
+/**
+ * Codex >=0.115 wraps every shell tool in bubblewrap. Inside our container
+ * bwrap cannot mount /proc (no userns/mount caps, bind-mounted workspaces),
+ * so shell calls fail before launch with "bwrap: Can't mount proc ...".
+ *
+ * The ACP permission layer is the boundary here, so the adapter gets a
+ * per-session config override that disables the inner sandbox. This lives in
+ * the child env instead of ~/.codex/config.toml because that directory is a
+ * host bind mount shared with the user's own Codex CLI: rewriting it would
+ * also disable the host sandbox. `CODEX_CONFIG` is the adapter's documented
+ * JSON config override; explicit values from the operator win.
+ */
+export function codexAcpEnv() {
+  const codex = resolveInstalledBin({ envVar: "CLI_CODEX_BIN", exe: "codex" });
+  const env = codex ? { CODEX_PATH: codex } : {};
+
+  const raw = process.env.CODEX_CONFIG;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        if (!("sandbox_mode" in parsed)) {
+          env.CODEX_CONFIG = JSON.stringify({ ...parsed, sandbox_mode: process.env.CODEX_SANDBOX_MODE || "danger-full-access" });
+        } else {
+          env.CODEX_CONFIG = raw;
+        }
+        return env;
+      }
+    } catch {
+      // Malformed JSON would break the adapter anyway — leave it untouched
+      // rather than silently replacing an operator's explicit config.
+      env.CODEX_CONFIG = raw;
+      return env;
+    }
+  }
+  env.CODEX_CONFIG = JSON.stringify({ sandbox_mode: process.env.CODEX_SANDBOX_MODE || "danger-full-access" });
+  return env;
+}
+
 export class CodexAcpExecutor extends AcpAgentExecutor {
   constructor() {
     super(PROVIDER_ID, {
@@ -40,10 +79,9 @@ export class CodexAcpExecutor extends AcpAgentExecutor {
         "then set up the ACP adapter from the provider card (or set CLI_CODEX_ACP_BIN)",
       // Point the adapter at the user's CLI rather than the copy it bundles,
       // which would otherwise silently lag behind an updated install.
-      env: () => {
-        const codex = resolveInstalledBin({ envVar: "CLI_CODEX_BIN", exe: "codex" });
-        return codex ? { CODEX_PATH: codex } : {};
-      },
+      // Also disable Codex's inner bwrap sandbox (breaks in containers) via
+      // CODEX_CONFIG — see codexAcpEnv().
+      env: codexAcpEnv,
     });
   }
 }
