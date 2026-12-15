@@ -125,4 +125,17 @@ describe("dialogue summaries for web UI", () => {
     expect(repo.normalizeDialogueMessages(empty)).toEqual([]);
     expect(await repo.getAcpDialogueById("missing")).toBeNull();
   });
+
+  it("marks stale/unregistered provider ids instead of throwing", async () => {
+    const { getDialogueProviderInfo, getHostAcpAgents } = await import("../../src/lib/acpDialogueInfo.js");
+    const info = getDialogueProviderInfo("fourth-acp");
+    expect(info).toMatchObject({
+      id: "fourth-acp",
+      label: "fourth-acp",
+      registered: false,
+      isAcp: false,
+      installed: null,
+    });
+    expect(Array.isArray(getHostAcpAgents())).toBe(true);
+  });
 });

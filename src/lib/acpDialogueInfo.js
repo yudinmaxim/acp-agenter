@@ -10,7 +10,18 @@ import { isProviderDisabled } from "@/lib/disabledProviders.js";
 export function getDialogueProviderInfo(providerId) {
   if (!providerId) return null;
   const provider = PROVIDERS[providerId];
-  const spec = getExecutor(providerId)?.acp || null;
+  // Stale dialogues may reference a provider id that is not registered here
+  // (or was never a real provider). Looking it up through getExecutor would
+  // construct DefaultExecutor, whose assertKnownProvider throws and turns the
+  // entire dialogue list into a 500. Treat unknown ids as opaque metadata.
+  let spec = null;
+  if (provider) {
+    try {
+      spec = getExecutor(providerId)?.acp || null;
+    } catch {
+      spec = null;
+    }
+  }
   let installed = null;
   if (spec) {
     try {
