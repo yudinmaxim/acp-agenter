@@ -1,0 +1,126 @@
+import { NextResponse } from "next/server";
+import {
+  prepareDialoguePromptRun,
+  runAcpDialoguePrompt,
+} from "@/lib/acpDialoguePrompt.js";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+const MAX_PROMPT_CHARS = 100_000;
+const KEEPALIVE_MS = 15_000;
+
+// POST /api/acp-dialogues/<id>/prompt — send a user prompt to the dialogue's
+// agent and stream assistant chunks back as Server-Sent Events.
+export async function POST(request, { params }) {
+  const { id } = await params;
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+  const text = typeof body?.text === "string" ? body.text.trim() : "";
+  if (!text) {
+    return NextResponse.json({ error: "Prompt text is required" }, { status: 400 });
+  }
+  if (text.length > MAX_PROMPT_CHARS) {
+    return NextResponse.json(
+      { error: `Prompt is too long (max ${MAX_PROMPT_CHARS} characters)` },
+      { status: 413 },
+    );
+  }
+
+  let prepared;
+  try {
+    prepared = await prepareDialoguePromptRun(id);
+  } catch (err) {
+    return NextResponse.json(
+      { error: String(err?.message || err) },
+      { status: Number(err?.status) || 500 },
+    );
+  }
+
+  const encoder = new TextEncoder();
+  let closed = false;
+  let controllerRef = null;
+  let keepalive = null;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    prepared.release();
+    if (keepalive) {
+      clearInterval(keepalive);
+      keepalive = null;
+    }
+  };
+
+  const send = (event) => {
+    if (closed || !controllerRef) return;
+    try {
+      controllerRef.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+    } catch {
+      closed = true;
+      release();
+    }
+  };
+
+  const stream = new ReadableStream({
+    start(controller) {
+      controllerRef = controller;
+      keepalive = setInterval(() => {
+        if (closed || !controllerRef) return;
+        try {
+          controllerRef.enqueue(encoder.encode(": ping\n\n"));
+        } catch {
+          closed = true;
+          release();
+        }
+      }, KEEPALIVE_MS);
+
+      (async () => {
+        try {
+          const result = await runAcpDialoguePrompt({
+            dialogueId: id,
+            text,
+            openChild: prepared.openChild,
+            modelCatalog: prepared.modelCatalog,
+            resolveSkill: prepared.resolveSkill,
+            policy: prepared.policy,
+            onEvent: (event) => send(event),
+            log: prepared.log,
+          });
+          // AcpAgentServer persists the finished turn without awaiting the
+          // write before replying; give that SQLite upsert a beat to land so an
+          // immediate refresh already sees the stored messages.
+          await new Promise((resolve) => setTimeout(resolve, 150));
+          send({ type: "done", stopReason: result?.stopReason || "end_turn" });
+        } catch (err) {
+          send({ type: "error", message: String(err?.message || err) });
+        } finally {
+          release();
+          if (!closed) {
+            closed = true;
+            try { controller.close(); } catch { /* already closed */ }
+          }
+        }
+      })();
+    },
+    cancel() {
+      // Let the running turn finish and persist instead of discarding work when
+      // a browser tab closes; the child is disposed in runAcpDialoguePrompt.
+      closed = true;
+      release();
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    },
+  });
+}

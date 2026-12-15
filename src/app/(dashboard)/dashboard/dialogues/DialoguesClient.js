@@ -90,6 +90,48 @@ function LoadingRow({ label = "Loading…" }) {
   );
 }
 
+async function loadDialogueDetailRequest(id) {
+  const res = await fetch(`/api/acp-dialogues/${encodeURIComponent(id)}`, { cache: "no-store" });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+async function readSseStream(response, onEvent) {
+  if (!response.body) throw new Error("Streaming response body unavailable");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  const emitBlock = (block) => {
+    const data = block
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).replace(/^ /, ""))
+      .join("\n");
+    if (!data) return;
+    try {
+      onEvent(JSON.parse(data));
+    } catch {
+      /* ignore malformed frame */
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let boundary;
+    while ((boundary = buffer.indexOf("\n\n")) !== -1) {
+      const block = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      emitBlock(block);
+    }
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) emitBlock(buffer);
+}
+
 export default function DialoguesClient() {
   const [dialogues, setDialogues] = useState([]);
   const [total, setTotal] = useState(0);
@@ -110,8 +152,17 @@ export default function DialoguesClient() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
 
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
+  const [pendingUser, setPendingUser] = useState(null);
+  const [streamingText, setStreamingText] = useState("");
+
   const listLimitRef = useRef(PAGE_SIZE);
   const listSeqRef = useRef(0);
+  const messagesRef = useRef(null);
+  const selectedIdRef = useRef(null);
+  const sendingRef = useRef(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(queryInput.trim()), 250);
@@ -171,9 +222,7 @@ export default function DialoguesClient() {
 
     const load = async (silent) => {
       try {
-        const res = await fetch(`/api/acp-dialogues/${encodeURIComponent(selectedId)}`, { cache: "no-store" });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        const data = await loadDialogueDetailRequest(selectedId);
         if (!cancelled) setDetail(data);
       } catch (err) {
         if (!cancelled && !silent) setDetailError(String(err?.message || err));
@@ -184,7 +233,9 @@ export default function DialoguesClient() {
 
     load(false);
     const timer = setInterval(() => {
-      if (document.visibilityState === "visible") load(true);
+      // While a web prompt is streaming, local optimistic messages are the
+      // source of truth; polling would show the persisted user turn early.
+      if (document.visibilityState === "visible" && !sendingRef.current) load(true);
     }, 5000);
 
     return () => {
@@ -195,17 +246,23 @@ export default function DialoguesClient() {
 
   const selectDialogue = (id) => {
     if (id === selectedId) return;
+    selectedIdRef.current = id;
     setSelectedId(id);
     setDetail(null);
     setDetailError("");
     setDetailLoading(true);
+    setSendError("");
+    setDraft("");
   };
 
   const closeDialogue = () => {
+    selectedIdRef.current = null;
     setSelectedId(null);
     setDetail(null);
     setDetailError("");
     setDetailLoading(false);
+    setSendError("");
+    setDraft("");
   };
 
   const loadMore = async () => {
@@ -245,6 +302,104 @@ export default function DialoguesClient() {
   const heading = dialogue?.messages?.find((m) => m.role === "user")?.text
     || selectedSummary?.title
     || (dialogue?.id ? "Dialogue" : "");
+
+  const pendingForDialogue = pendingUser && pendingUser.dialogueId === dialogue?.id ? pendingUser : null;
+  const renderedMessages = Array.isArray(dialogue?.messages) ? [...dialogue.messages] : [];
+  if (pendingForDialogue) {
+    renderedMessages.push({ role: "user", text: pendingForDialogue.text });
+  }
+  const showWorking = Boolean(pendingForDialogue && !streamingText);
+
+  let promptDisabledReason = "";
+  if (!providerInfo) promptDisabledReason = "Agent metadata unavailable";
+  else if (!providerInfo.registered || !providerInfo.isAcp) promptDisabledReason = "This provider is not a registered ACP agent";
+  else if (providerInfo.disabled) promptDisabledReason = "This agent is disabled in AcpAgenter";
+  else if (providerInfo.installed !== true) promptDisabledReason = "This agent is not installed on this machine";
+  const canSendPrompt = Boolean(dialogue?.id) && !promptDisabledReason;
+
+  const sendPrompt = async (event) => {
+    event?.preventDefault?.();
+    const text = draft.trim();
+    if (!text || sending || sendingRef.current || !dialogue?.id || !canSendPrompt) return;
+    const dialogueId = dialogue.id;
+
+    sendingRef.current = true;
+    setSending(true);
+    setSendError("");
+    setDraft("");
+    setPendingUser({ dialogueId, text });
+    setStreamingText("");
+
+    try {
+      const res = await fetch(`/api/acp-dialogues/${encodeURIComponent(dialogueId)}/prompt`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+        body: JSON.stringify({ text }),
+      });
+      const contentType = res.headers.get("content-type") || "";
+      if (!res.ok || !contentType.includes("text/event-stream")) {
+        let message = `HTTP ${res.status}`;
+        try {
+          const data = await res.json();
+          if (data?.error) message = data.error;
+        } catch { /* ignore non-json error */ }
+        throw new Error(message);
+      }
+
+      let streamError = "";
+      await readSseStream(res, (evt) => {
+        if (!evt || typeof evt !== "object") return;
+        if (evt.type === "chunk" && typeof evt.text === "string") {
+          setStreamingText((prev) => prev + evt.text);
+        } else if (evt.type === "error") {
+          streamError = evt.message || "Agent failed";
+        }
+      });
+
+      let fresh = null;
+      try {
+        fresh = await loadDialogueDetailRequest(dialogueId);
+      } catch { /* keep last known detail */ }
+      if (selectedIdRef.current === dialogueId) {
+        if (fresh) setDetail(fresh);
+        setPendingUser(null);
+        setStreamingText("");
+        if (streamError) {
+          setSendError(streamError);
+          setDraft((current) => current || text);
+        }
+        setReloadToken((n) => n + 1);
+      } else {
+        setPendingUser(null);
+        setStreamingText("");
+      }
+    } catch (err) {
+      let fresh = null;
+      try {
+        fresh = await loadDialogueDetailRequest(dialogueId);
+      } catch { /* keep last known detail */ }
+      if (selectedIdRef.current === dialogueId) {
+        if (fresh) setDetail(fresh);
+        setSendError(String(err?.message || err));
+        setDraft((current) => current || text);
+        setReloadToken((n) => n + 1);
+      }
+      setPendingUser(null);
+      setStreamingText("");
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedId) return undefined;
+    const frame = requestAnimationFrame(() => {
+      const el = messagesRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectedId, dialogue?.id, renderedMessages.length, pendingForDialogue, streamingText, sending]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -490,17 +645,86 @@ export default function DialoguesClient() {
                 )}
               </div>
 
-              <div className="custom-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
-                {dialogue.messages?.length ? (
-                  dialogue.messages.map((message, index) => (
+              <div
+                ref={messagesRef}
+                className="custom-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
+              >
+                {renderedMessages.length ? (
+                  renderedMessages.map((message, index) => (
                     <MessageBubble key={`${message.role}-${index}`} message={message} />
                   ))
                 ) : (
-                  <div className="py-8 text-center text-sm text-text-muted">
-                    No messages stored for this dialogue.
+                  !pendingForDialogue && (
+                    <div className="py-8 text-center text-sm text-text-muted">
+                      No messages stored for this dialogue.
+                    </div>
+                  )
+                )}
+                {pendingForDialogue && streamingText && (
+                  <MessageBubble message={{ role: "assistant", text: streamingText }} />
+                )}
+                {showWorking && (
+                  <div className="flex justify-start">
+                    <div className="max-w-[94%] rounded-[14px] rounded-bl-[4px] border border-border-subtle bg-surface-2 px-3.5 py-2.5 text-sm text-text-muted sm:max-w-[85%]">
+                      <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide opacity-70">
+                        Agent
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="material-symbols-outlined animate-spin text-[16px]">
+                          progress_activity
+                        </span>
+                        Working…
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
+
+              <form
+                onSubmit={sendPrompt}
+                className="border-t border-border-subtle p-3 sm:p-4"
+              >
+                {sendError && (
+                  <div className="mb-2 rounded-[10px] border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+                    {sendError}
+                  </div>
+                )}
+                <div className="flex items-end gap-2">
+                  <textarea
+                    value={draft}
+                    onChange={(event) => setDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" || event.shiftKey || event.nativeEvent?.isComposing) return;
+                      event.preventDefault();
+                      sendPrompt();
+                    }}
+                    rows={1}
+                    disabled={!canSendPrompt || sending}
+                    placeholder={canSendPrompt ? "Message the agent…" : promptDisabledReason}
+                    aria-label="Message the agent"
+                    className={cn(
+                      "custom-scrollbar min-h-[42px] max-h-40 flex-1 resize-none rounded-[10px] border border-transparent bg-surface-2 px-3 py-2.5 text-[16px] text-text-main placeholder-text-muted/70 transition-all duration-150 ease-out sm:text-sm",
+                      "focus:border-brand-500/40 focus:outline-none focus:ring-2 focus:ring-brand-500/30",
+                      "disabled:cursor-not-allowed disabled:opacity-50",
+                    )}
+                  />
+                  <Button
+                    type="submit"
+                    size="md"
+                    icon="send"
+                    loading={sending}
+                    disabled={!canSendPrompt || sending || !draft.trim()}
+                    className="shrink-0"
+                  >
+                    Send
+                  </Button>
+                </div>
+                <p className="mt-1.5 text-[11px] text-text-muted">
+                  {canSendPrompt
+                    ? "Enter to send · Shift+Enter for a new line"
+                    : promptDisabledReason}
+                </p>
+              </form>
             </>
           )}
         </Card>
