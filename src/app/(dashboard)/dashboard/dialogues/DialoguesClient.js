@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Badge, Button, Card, Input } from "@/shared/components";
+import MarkdownContent from "@/shared/components/MarkdownContent";
 import { cn } from "@/shared/utils/cn";
 
 const PAGE_SIZE = 100;
@@ -65,17 +66,17 @@ function MessageBubble({ message }) {
     <div className={cn("flex", isUser ? "justify-end" : "justify-start")}>
       <div
         className={cn(
-          "max-w-[94%] sm:max-w-[85%] rounded-[14px] px-3.5 py-2.5 text-sm leading-relaxed",
-          "whitespace-pre-wrap break-words",
+          "min-w-0 max-w-[94%] sm:max-w-[85%] rounded-[14px] px-3.5 py-2.5 text-sm leading-relaxed",
+          "break-words",
           isUser
-            ? "bg-brand-500 text-white rounded-br-[4px]"
+            ? "whitespace-pre-wrap bg-brand-500 text-white rounded-br-[4px]"
             : "bg-surface-2 text-text-main border border-border-subtle rounded-bl-[4px]",
         )}
       >
         <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide opacity-70">
           {isUser ? "You" : "Agent"}
         </div>
-        {message.text}
+        {isUser ? message.text : <MarkdownContent text={message.text} />}
       </div>
     </div>
   );
