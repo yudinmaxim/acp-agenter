@@ -1,0 +1,510 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Badge, Button, Card, Input } from "@/shared/components";
+import { cn } from "@/shared/utils/cn";
+
+const PAGE_SIZE = 100;
+
+function basename(value) {
+  const parts = String(value || "").split("/").filter(Boolean);
+  return parts[parts.length - 1] || value || "No project";
+}
+
+function relativeTime(value) {
+  if (!value) return "";
+  const time = new Date(value).getTime();
+  if (Number.isNaN(time)) return String(value);
+  const seconds = Math.max(0, Math.round((Date.now() - time) / 1000));
+  if (seconds < 10) return "just now";
+  if (seconds < 60) return `${seconds}s ago`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  return new Date(value).toLocaleDateString();
+}
+
+function fullTime(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+}
+
+function providerName(providerId, info) {
+  return info?.label || providerId || "Unknown agent";
+}
+
+function ProviderBadge({ providerId, info }) {
+  const variant = !info?.registered || info?.disabled
+    ? "default"
+    : info?.installed === false
+      ? "warning"
+      : "primary";
+  return (
+    <Badge size="sm" variant={variant}>
+      {providerName(providerId, info)}
+    </Badge>
+  );
+}
+
+function ProviderStatus({ info }) {
+  if (!info) return null;
+  if (!info.registered) return <Badge size="sm" variant="warning">unregistered</Badge>;
+  if (info.disabled) return <Badge size="sm" variant="default">disabled</Badge>;
+  if (info.installed === false) return <Badge size="sm" variant="warning" icon="warning">not installed here</Badge>;
+  if (info.installed === true) return <Badge size="sm" variant="success" dot>available here</Badge>;
+  return null;
+}
+
+function MessageBubble({ message }) {
+  const isUser = message.role === "user";
+  return (
+    <div className={cn("flex", isUser ? "justify-end" : "justify-start")}>
+      <div
+        className={cn(
+          "max-w-[94%] sm:max-w-[85%] rounded-[14px] px-3.5 py-2.5 text-sm leading-relaxed",
+          "whitespace-pre-wrap break-words",
+          isUser
+            ? "bg-brand-500 text-white rounded-br-[4px]"
+            : "bg-surface-2 text-text-main border border-border-subtle rounded-bl-[4px]",
+        )}
+      >
+        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide opacity-70">
+          {isUser ? "You" : "Agent"}
+        </div>
+        {message.text}
+      </div>
+    </div>
+  );
+}
+
+function LoadingRow({ label = "Loading…" }) {
+  return (
+    <div className="flex items-center justify-center gap-2 p-6 text-sm text-text-muted">
+      <span className="material-symbols-outlined animate-spin text-[18px]">progress_activity</span>
+      {label}
+    </div>
+  );
+}
+
+export default function DialoguesClient() {
+  const [dialogues, setDialogues] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [projects, setProjects] = useState([]);
+  const [providers, setProviders] = useState({});
+  const [agents, setAgents] = useState([]);
+  const [cwd, setCwd] = useState("");
+  const [queryInput, setQueryInput] = useState("");
+  const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState("");
+  const [reloadToken, setReloadToken] = useState(0);
+  const [lastUpdated, setLastUpdated] = useState(null);
+
+  const [selectedId, setSelectedId] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
+
+  const listLimitRef = useRef(PAGE_SIZE);
+  const listSeqRef = useRef(0);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(queryInput.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [queryInput]);
+
+  useEffect(() => {
+    const seq = ++listSeqRef.current;
+    let cancelled = false;
+    listLimitRef.current = PAGE_SIZE;
+
+    const params = new URLSearchParams();
+    if (cwd) params.set("cwd", cwd);
+    if (query) params.set("q", query);
+
+    const load = async (silent) => {
+      if (!silent) {
+        setLoading(true);
+        setError("");
+      }
+      try {
+        const requestParams = new URLSearchParams(params);
+        requestParams.set("limit", String(listLimitRef.current));
+        requestParams.set("offset", "0");
+        const res = await fetch(`/api/acp-dialogues?${requestParams.toString()}`, { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        if (cancelled || seq !== listSeqRef.current) return;
+        setDialogues(Array.isArray(data.dialogues) ? data.dialogues : []);
+        setTotal(Number(data.total) || 0);
+        setProjects(Array.isArray(data.projects) ? data.projects : []);
+        setProviders((prev) => ({ ...prev, ...(data.providers || {}) }));
+        if (Array.isArray(data.agents)) setAgents(data.agents);
+        setLastUpdated(new Date());
+      } catch (err) {
+        if (cancelled || seq !== listSeqRef.current) return;
+        if (!silent) setError(String(err?.message || err));
+      } finally {
+        if (!cancelled && seq === listSeqRef.current && !silent) setLoading(false);
+      }
+    };
+
+    load(false);
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") load(true);
+    }, 10000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [cwd, query, reloadToken]);
+
+  useEffect(() => {
+    if (!selectedId) return undefined;
+    let cancelled = false;
+
+    const load = async (silent) => {
+      try {
+        const res = await fetch(`/api/acp-dialogues/${encodeURIComponent(selectedId)}`, { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        if (!cancelled) setDetail(data);
+      } catch (err) {
+        if (!cancelled && !silent) setDetailError(String(err?.message || err));
+      } finally {
+        if (!cancelled && !silent) setDetailLoading(false);
+      }
+    };
+
+    load(false);
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") load(true);
+    }, 5000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [selectedId]);
+
+  const selectDialogue = (id) => {
+    if (id === selectedId) return;
+    setSelectedId(id);
+    setDetail(null);
+    setDetailError("");
+    setDetailLoading(true);
+  };
+
+  const closeDialogue = () => {
+    setSelectedId(null);
+    setDetail(null);
+    setDetailError("");
+    setDetailLoading(false);
+  };
+
+  const loadMore = async () => {
+    if (loadingMore || dialogues.length >= total) return;
+    setLoadingMore(true);
+    setError("");
+    try {
+      const params = new URLSearchParams();
+      if (cwd) params.set("cwd", cwd);
+      if (query) params.set("q", query);
+      params.set("limit", String(PAGE_SIZE));
+      params.set("offset", String(dialogues.length));
+      const res = await fetch(`/api/acp-dialogues?${params.toString()}`, { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      setDialogues((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const next = (Array.isArray(data.dialogues) ? data.dialogues : []).filter((item) => !seen.has(item.id));
+        const merged = [...prev, ...next];
+        listLimitRef.current = Math.max(PAGE_SIZE, merged.length);
+        return merged;
+      });
+      setTotal(Number(data.total) || 0);
+      setProjects(Array.isArray(data.projects) ? data.projects : []);
+      setProviders((prev) => ({ ...prev, ...(data.providers || {}) }));
+      if (Array.isArray(data.agents)) setAgents(data.agents);
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const selectedSummary = dialogues.find((item) => item.id === selectedId) || null;
+  const dialogue = detail?.dialogue || null;
+  const providerInfo = detail?.provider || (dialogue?.provider ? providers[dialogue.provider] : null);
+  const heading = dialogue?.messages?.find((m) => m.role === "user")?.text
+    || selectedSummary?.title
+    || (dialogue?.id ? "Dialogue" : "");
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight text-text-main">
+            <span className="material-symbols-outlined text-[26px] text-brand-500">forum</span>
+            Dialogues
+          </h1>
+          <p className="mt-1 text-sm text-text-muted">
+            Agent sessions stored on this machine. Open this page from another device on your network.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {lastUpdated && (
+            <span className="hidden text-xs text-text-muted sm:inline">
+              Updated {fullTime(lastUpdated)}
+            </span>
+          )}
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="refresh"
+            loading={loading}
+            onClick={() => setReloadToken((n) => n + 1)}
+          >
+            Refresh
+          </Button>
+        </div>
+      </div>
+
+      {agents.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-xs text-text-muted">Agents on this host:</span>
+          {agents.map((agent) => (
+            <span
+              key={agent.id}
+              title={agent.installed ? "Installed on this machine" : "Not installed on this machine"}
+            >
+              <Badge
+                size="sm"
+                variant={agent.disabled ? "default" : agent.installed ? "success" : "warning"}
+                dot
+              >
+                {agent.label}
+                {!agent.disabled && agent.installed === false ? " · missing" : ""}
+              </Badge>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {error && (
+        <div className="rounded-[10px] border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400">
+          {error}
+        </div>
+      )}
+
+      <div className="grid gap-4 md:grid-cols-[minmax(280px,360px)_minmax(0,1fr)] md:items-start">
+        <Card
+          padding="none"
+          className={cn(
+            "flex-col overflow-hidden md:h-[calc(100vh-190px)]",
+            selectedId ? "hidden md:flex" : "flex",
+          )}
+        >
+          <div className="space-y-2 border-b border-border-subtle p-3">
+            <Input
+              placeholder="Search dialogues…"
+              icon="search"
+              value={queryInput}
+              onChange={(e) => setQueryInput(e.target.value)}
+            />
+            <div className="relative">
+              <select
+                value={cwd}
+                onChange={(e) => setCwd(e.target.value)}
+                className="w-full appearance-none rounded-[10px] border border-transparent bg-surface-2 py-2.5 pl-3 pr-9 text-[16px] text-text-main focus:border-brand-500/40 focus:outline-none focus:ring-2 focus:ring-brand-500/30 sm:text-sm"
+              >
+                <option value="">All projects ({projects.length})</option>
+                {projects.map((project) => (
+                  <option key={project.cwd} value={project.cwd}>
+                    {basename(project.cwd)} ({project.count}) — {project.cwd}
+                  </option>
+                ))}
+              </select>
+              <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-text-muted">
+                <span className="material-symbols-outlined text-[20px]">expand_more</span>
+              </span>
+            </div>
+          </div>
+
+          <div className="border-b border-border-subtle px-3 py-2 text-xs text-text-muted">
+            {loading && !dialogues.length ? "Loading…" : `${total} dialogue${total === 1 ? "" : "s"}`}
+          </div>
+
+          <div className="custom-scrollbar min-h-0 flex-1 divide-y divide-border-subtle overflow-y-auto">
+            {loading && !dialogues.length ? (
+              <LoadingRow />
+            ) : dialogues.length === 0 ? (
+              <div className="p-6 text-center text-sm text-text-muted">
+                {query || cwd ? "No dialogues match these filters." : "No ACP dialogues yet."}
+              </div>
+            ) : (
+              dialogues.map((item) => {
+                const info = providers[item.provider];
+                const active = item.id === selectedId;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => selectDialogue(item.id)}
+                    className={cn(
+                      "block w-full px-3 py-3 text-left transition-colors hover:bg-surface-2/60",
+                      active && "bg-primary/10",
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-text-main">
+                        {item.title}
+                      </span>
+                      <span
+                        className="shrink-0 text-[11px] text-text-muted"
+                        title={fullTime(item.updatedAt)}
+                      >
+                        {relativeTime(item.updatedAt)}
+                      </span>
+                    </div>
+                    <p className="mt-1 line-clamp-2 break-words text-xs text-text-muted">
+                      {item.preview || "No messages stored"}
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <ProviderBadge providerId={item.provider} info={info} />
+                      {item.currentModel && (
+                        <span className="max-w-full truncate text-[11px] text-text-muted">
+                          {item.currentModel}
+                        </span>
+                      )}
+                      <span className="text-[11px] text-text-muted">
+                        {item.messageCount} msg
+                      </span>
+                    </div>
+                    <div
+                      className="mt-1 truncate text-[11px] text-text-muted/75"
+                      title={item.cwd || ""}
+                    >
+                      {basename(item.cwd)}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {dialogues.length < total && (
+            <div className="border-t border-border-subtle p-3">
+              <Button
+                variant="secondary"
+                size="sm"
+                fullWidth
+                loading={loadingMore}
+                onClick={loadMore}
+              >
+                Load more ({total - dialogues.length})
+              </Button>
+            </div>
+          )}
+        </Card>
+
+        <Card
+          padding="none"
+          className={cn(
+            "flex-col overflow-hidden md:h-[calc(100vh-190px)]",
+            selectedId ? "flex min-h-[60vh]" : "hidden md:flex",
+          )}
+        >
+          {!selectedId ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-text-muted">
+              <span className="material-symbols-outlined text-[36px]">forum</span>
+              <p className="text-sm">Select a dialogue to read the conversation.</p>
+            </div>
+          ) : detailLoading && !dialogue ? (
+            <LoadingRow label="Loading dialogue…" />
+          ) : detailError ? (
+            <div className="p-4">
+              <div className="rounded-[10px] border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400">
+                {detailError}
+              </div>
+            </div>
+          ) : !dialogue ? (
+            <div className="p-6 text-center text-sm text-text-muted">Dialogue not found.</div>
+          ) : (
+            <>
+              <div className="flex flex-col gap-3 border-b border-border-subtle p-4">
+                <div className="flex items-start gap-2">
+                  <button
+                    type="button"
+                    onClick={closeDialogue}
+                    className="mt-0.5 rounded-lg p-1 text-text-muted hover:bg-surface-2 hover:text-text-main md:hidden"
+                    aria-label="Back to dialogues"
+                  >
+                    <span className="material-symbols-outlined text-[20px]">arrow_back</span>
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="line-clamp-2 break-words text-base font-semibold text-text-main">
+                      {heading}
+                    </h2>
+                    <p className="mt-0.5 truncate text-xs text-text-muted" title={dialogue.cwd || ""}>
+                      {dialogue.cwd || "No project folder"}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ProviderBadge providerId={dialogue.provider} info={providerInfo} />
+                  <ProviderStatus info={providerInfo} />
+                  {dialogue.currentModel && (
+                    <span className="break-all text-xs text-text-muted">{dialogue.currentModel}</span>
+                  )}
+                  <span className="text-xs text-text-muted" title={fullTime(dialogue.updatedAt)}>
+                    {relativeTime(dialogue.updatedAt)}
+                  </span>
+                  {dialogue.executionMode && (
+                    <Badge size="sm">{dialogue.executionMode}</Badge>
+                  )}
+                  {dialogue.skillId && dialogue.skillId !== "none" && (
+                    <Badge size="sm" variant="info" icon="extension">{dialogue.skillId}</Badge>
+                  )}
+                </div>
+                {dialogue.historyDropped > 0 && (
+                  <div className="rounded-[10px] border border-border-subtle bg-surface-2 px-3 py-2 text-xs text-text-muted">
+                    Earlier messages were trimmed by the history limit. Showing the latest {dialogue.messageCount}.
+                  </div>
+                )}
+                {providerInfo?.installed === false && (
+                  <div className="rounded-[10px] border border-yellow-500/30 bg-yellow-500/10 px-3 py-2 text-xs text-yellow-700 dark:text-yellow-400">
+                    This agent is not installed on this machine. The dialogue is readable, but resuming it here needs the agent.
+                  </div>
+                )}
+                {providerInfo && !providerInfo.registered && (
+                  <div className="rounded-[10px] border border-yellow-500/30 bg-yellow-500/10 px-3 py-2 text-xs text-yellow-700 dark:text-yellow-400">
+                    Provider “{dialogue.provider}” is not registered on this machine.
+                  </div>
+                )}
+              </div>
+
+              <div className="custom-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+                {dialogue.messages?.length ? (
+                  dialogue.messages.map((message, index) => (
+                    <MessageBubble key={`${message.role}-${index}`} message={message} />
+                  ))
+                ) : (
+                  <div className="py-8 text-center text-sm text-text-muted">
+                    No messages stored for this dialogue.
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}
