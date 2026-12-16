@@ -621,6 +621,13 @@ killAllAppProcesses(port)
   .then(() => killProcessOnPort(port))
   .then(() => startServer(updatePromise));
 
+// The onboarding page is only useful until the host daemon has published a
+// heartbeat. After that the dashboard is the normal entry point. Used both for
+// the hint and for the URL the Web UI menu item opens.
+function needsOnboarding() {
+  return !fs.existsSync(path.join(os.homedir(), ".aag-host-runner", "out", "daemon.state.json"));
+}
+
 // Show interface selection menu
 async function showInterfaceMenu(latestVersion) {
   const { selectMenu } = require("./src/cli/utils/input");
@@ -643,8 +650,8 @@ async function showInterfaceMenu(latestVersion) {
   let subtitle = `🚀 Server: \x1b[32m${serverUrl}\x1b[0m`;
   // First launch: point the operator at the in-dashboard setup wizard instead
   // of duplicating the setup flow in the terminal.
-  if (!fs.existsSync(path.join(os.homedir(), ".aag-host-runner", "tools.json"))) {
-    subtitle += "\n   🧭 First launch: open the dashboard and run Setup — it explains every switch.";
+  if (needsOnboarding()) {
+    subtitle += "\n   🧭 First launch: opening Setup in the dashboard — it explains every switch.";
   }
 
   const menuItems = [];
@@ -830,7 +837,8 @@ function startServer(updatePromise) {
           setTimeout(() => process.exit(0), 200);
           return;
         } else if (choice === "web") {
-          openBrowser(url);
+          // First run goes straight to the wizard; later runs open the dashboard.
+          openBrowser(needsOnboarding() ? `${url}/onboarding` : url);
           // Wait for user to come back
           const { pause } = require("./src/cli/utils/input");
           await pause("\nPress Enter to go back to menu...");

@@ -21,6 +21,9 @@ export const dynamic = "force-dynamic";
  */
 
 const VPN_CHANNELS = new Set(["gluetun", "singbox"]);
+// Same shape as the daemon's argPattern for docker_inspect/logs and the
+// docker_compose_* wrappers — never let the dashboard become a generic shell.
+const DOCKER_TARGET = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
 function resolveAction(body) {
   const action = typeof body?.action === "string" ? body.action : "";
@@ -37,6 +40,23 @@ function resolveAction(body) {
       return { tool: "daemon_ctl", args: ["start"], auth: true };
     case "vpn_status":
       return { tool: "vpn_switch", args: ["status"], auth: false };
+    case "docker_ps":
+      return { tool: "docker_ps", args: [], auth: false };
+    case "docker_compose_ps":
+      return { tool: "docker_compose_ps", args: [], auth: false };
+    case "docker_logs":
+    case "docker_compose_restart": {
+      const field = body?.action === "docker_logs" ? "container" : "service";
+      const target = typeof body?.[field] === "string" ? body[field].trim() : "";
+      if (!DOCKER_TARGET.test(target)) {
+        return { error: `${field} must be a container/service name (letters, digits, ._-)` };
+      }
+      return {
+        tool: body.action,
+        args: [target],
+        auth: body.action === "docker_compose_restart",
+      };
+    }
     case "vpn_switch": {
       const channel = typeof body?.channel === "string" ? body.channel : "";
       if (!VPN_CHANNELS.has(channel)) {

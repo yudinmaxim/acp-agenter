@@ -81,6 +81,11 @@ export default function OnboardingClient() {
   const [preflight, setPreflight] = useState(null);
   const [vpn, setVpn] = useState(null);
   const [daemonCtl, setDaemonCtl] = useState(null);
+  const [headroom, setHeadroom] = useState(null);
+  const [acpAgents, setAcpAgents] = useState(null);
+  const [acpBusy, setAcpBusy] = useState(null);
+  const [dockerContainer, setDockerContainer] = useState("acp-agenter-acp-ui");
+  const [dockerService, setDockerService] = useState("acp-agenter-acp-ui");
   const pollRef = useRef(null);
 
   const fetchStatus = useCallback(async () => {
@@ -96,6 +101,42 @@ export default function OnboardingClient() {
       setStatusError(String(error));
     }
   }, [fetchStatus]);
+
+  const loadHeadroom = useCallback(async () => {
+    try {
+      const res = await fetch("/api/headroom/status", { cache: "no-store" });
+      setHeadroom(await res.json());
+    } catch (error) {
+      setHeadroom({ error: String(error) });
+    }
+  }, []);
+
+  // The agent card already owns model/proxy editing; here we only report state
+  // and offer the catalog sync / adapter install shortcuts.
+  const loadAcpAgents = useCallback(async ({ probe = false } = {}) => {
+    try {
+      const res = await fetch(`/api/acp-status${probe ? "?probe=1" : ""}`, { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const list = Array.isArray(data.providers) ? data.providers : [];
+      const settings = await Promise.all(list.map(async (p) => {
+        try {
+          const r = await fetch(`/api/acp-agents/${encodeURIComponent(p.providerId)}`, { cache: "no-store" });
+          return r.ok ? await r.json() : {};
+        } catch {
+          return {};
+        }
+      }));
+      setAcpAgents(list.map((p, i) => ({
+        ...p,
+        enabled: settings[i]?.enabled,
+        enabledModels: settings[i]?.enabledModels,
+        proxyUrl: settings[i]?.proxyUrl,
+      })));
+    } catch (error) {
+      setAcpAgents({ error: String(error) });
+    }
+  }, []);
 
   const extractProbe = useCallback((result) => {
     const text = result?.stdoutTail || "";
@@ -158,12 +199,14 @@ export default function OnboardingClient() {
       } catch (error) {
         if (!cancelled) setStatusError(String(error));
       }
+      if (cancelled) return;
+      await Promise.all([loadHeadroom(), loadAcpAgents()]);
     })();
     return () => {
       cancelled = true;
       clearInterval(pollRef.current);
     };
-  }, [fetchStatus]);
+  }, [fetchStatus, loadAcpAgents, loadHeadroom]);
 
   const runAction = useCallback(async (action, { channel, password: pw, wait = false } = {}) => {
     setBusy(true);
@@ -198,7 +241,10 @@ export default function OnboardingClient() {
   }, [handleJobDone, loadStatus, notify, startPolling]);
 
   const needsPassword = (action) =>
-    action === "daemon_restart" || action === "daemon_stop" || action === "vpn_switch";
+    action === "daemon_restart" ||
+    action === "daemon_stop" ||
+    action === "docker_compose_restart" ||
+    action === "vpn_switch";
 
   const requestAction = useCallback((action, opts = {}) => {
     if (needsPassword(action)) {
@@ -216,6 +262,48 @@ export default function OnboardingClient() {
     runAction(action, { ...opts, password });
   }, [passwordAction, password, runAction]);
 
+  const headroomAction = useCallback(async (action) => {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/headroom/${action}`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) notify.error(data.error || `HTTP ${res.status}`, "Headroom");
+      else notify.success(action === "start" ? "Headroom запущен" : "Headroom остановлен");
+      await loadHeadroom();
+    } catch (error) {
+      notify.error(String(error), "Headroom");
+    } finally {
+      setBusy(false);
+    }
+  }, [loadHeadroom, notify]);
+
+  const acpAction = useCallback(async (providerId, kind) => {
+    setAcpBusy(providerId);
+    try {
+      let res;
+      if (kind === "install") {
+        res = await fetch("/api/acp-status", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider: providerId }),
+        });
+      } else {
+        res = await fetch(`/api/acp-agents/${encodeURIComponent(providerId)}/catalog?sync=1`, {
+          cache: "no-store",
+        });
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) notify.error(data.error || `HTTP ${res.status}`, providerId);
+      else if (kind === "install") notify.success(`Адаптер ${providerId} установлен`);
+      else notify.success(`Каталог ${providerId}: ${data.models?.length ?? 0} моделей`);
+      await loadAcpAgents();
+    } catch (error) {
+      notify.error(String(error), providerId);
+    } finally {
+      setAcpBusy(null);
+    }
+  }, [loadAcpAgents, notify]);
+
   const refreshProbes = useCallback(async () => {
     setBusy(true);
     // Parallel probes share the single `job` panel — the last writer wins
@@ -224,9 +312,11 @@ export default function OnboardingClient() {
       runAction("preflight", { wait: true }),
       runAction("vpn_status", { wait: true }),
       runAction("daemon_status", { wait: true }),
+      loadHeadroom(),
+      loadAcpAgents(),
     ]);
     setBusy(false);
-  }, [runAction]);
+  }, [loadAcpAgents, loadHeadroom, runAction]);
 
   const daemon = status?.daemon;
   const queue = status?.queue;
@@ -362,6 +452,107 @@ export default function OnboardingClient() {
         )}
       </Card>
 
+      {/* Headroom */}
+      <Card
+        title="Headroom (token saver)"
+        subtitle="сжатие контекста для REST-пути; полные настройки — на странице Token Saver"
+        action={
+          <Button size="sm" variant="ghost" onClick={loadHeadroom} disabled={busy}>
+            Обновить
+          </Button>
+        }
+      >
+        {!headroom ? (
+          <p className="text-sm text-text-muted">Загрузка…</p>
+        ) : headroom.error ? (
+          <p className="text-sm text-red-400">{headroom.error}</p>
+        ) : (
+          <div className="space-y-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant={headroom.running ? "success" : "warning"}>
+                {headroom.running ? "запущен" : "остановлен"}
+              </Badge>
+              <Badge variant={headroom.installed ? "success" : "error"}>
+                {headroom.installed ? "установлен" : "не установлен"}
+              </Badge>
+              {headroom.version && <span className="text-text-muted">v{headroom.version}</span>}
+              {headroom.url && <span className="font-mono text-xs text-text-muted">{headroom.url}</span>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
+              <span>extras:</span>
+              <Badge variant={headroom.extras?.code ? "success" : "warning"}>code</Badge>
+              <Badge variant={headroom.extras?.ml ? "success" : "warning"}>ml</Badge>
+              {!headroom.localUrl && <span>внешний URL — локальный старт недоступен</span>}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" onClick={() => headroomAction("start")} disabled={busy || !headroom.canStart}>
+                Старт
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => headroomAction("stop")} disabled={busy || !headroom.running}>
+                Стоп
+              </Button>
+              <Link href="/dashboard/token-saver">
+                <Button size="sm" variant="ghost">Настройки →</Button>
+              </Link>
+            </div>
+          </div>
+        )}
+      </Card>
+
+      {/* ACP agents */}
+      <Card
+        title="ACP-агенты"
+        subtitle="каталог агента, публикуемые модели и per-agent proxy — редактируются на карточке провайдера"
+        action={
+          <Button size="sm" variant="ghost" onClick={() => loadAcpAgents({ probe: true })} disabled={busy || acpBusy}>
+            Проверить всех
+          </Button>
+        }
+      >
+        {!Array.isArray(acpAgents) ? (
+          <p className="text-sm text-text-muted">{acpAgents?.error || "Загрузка…"}</p>
+        ) : acpAgents.length === 0 ? (
+          <p className="text-sm text-text-muted">ACP-агенты не зарегистрированы.</p>
+        ) : (
+          <div className="space-y-2">
+            {acpAgents.map((agent) => (
+              <div key={agent.providerId} className="flex flex-wrap items-center gap-2 p-2 rounded-[10px] border border-border-subtle">
+                <Badge
+                  variant={
+                    agent.status === "working"
+                      ? "success"
+                      : agent.status === "missing"
+                        ? "warning"
+                        : "error"
+                  }
+                >
+                  {agent.status}
+                </Badge>
+                <span className="font-mono text-sm">{agent.providerId}</span>
+                {agent.enabled === false && <Badge variant="warning">выключен</Badge>}
+                {Array.isArray(agent.enabledModels) && (
+                  <span className="text-xs text-text-muted">моделей: {agent.enabledModels.length}</span>
+                )}
+                {agent.proxyUrl && <span className="text-xs text-text-muted truncate max-w-[240px]">proxy: {agent.proxyUrl}</span>}
+                <div className="flex gap-1 ml-auto">
+                  {agent.setup?.needed && (
+                    <Button size="sm" variant="secondary" onClick={() => acpAction(agent.providerId, "install")} disabled={busy || acpBusy === agent.providerId}>
+                      Адаптер
+                    </Button>
+                  )}
+                  <Button size="sm" variant="ghost" onClick={() => acpAction(agent.providerId, "sync")} disabled={busy || acpBusy === agent.providerId}>
+                    Каталог
+                  </Button>
+                  <Link href={`/dashboard/providers/${encodeURIComponent(agent.providerId)}`}>
+                    <Button size="sm" variant="ghost">Настроить →</Button>
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
       {/* VPN */}
       <Card
         title="VPN-канал"
@@ -402,6 +593,50 @@ export default function OnboardingClient() {
             Переключение канала пересоздаёт VPN-контейнеры и контейнер acp-agenter —
             запрос, который его инициировал, оборвётся. Задача на хосте доработает,
             результат смотри в панели задачи ниже.
+          </p>
+        </div>
+      </Card>
+
+      {/* Docker / host commands */}
+      <Card
+        title="Docker и хостовые команды"
+        subtitle="только whitelisted docker_* инструменты host-runner; результат — в панели задачи ниже"
+        action={
+          <Button size="sm" variant="ghost" onClick={() => requestAction("docker_compose_ps")} disabled={busy}>
+            Compose ps
+          </Button>
+        }
+      >
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" onClick={() => requestAction("docker_ps")} disabled={busy}>
+              docker ps
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <Input
+              label="Контейнер"
+              value={dockerContainer}
+              onChange={(e) => setDockerContainer(e.target.value)}
+              className="max-w-xs"
+            />
+            <Button size="sm" variant="secondary" onClick={() => requestAction("docker_logs", { container: dockerContainer })} disabled={busy || !dockerContainer.trim()}>
+              Логи
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <Input
+              label="Сервис compose"
+              value={dockerService}
+              onChange={(e) => setDockerService(e.target.value)}
+              className="max-w-xs"
+            />
+            <Button size="sm" variant="danger" onClick={() => requestAction("docker_compose_restart", { service: dockerService })} disabled={busy || !dockerService.trim()}>
+              Перезапустить сервис
+            </Button>
+          </div>
+          <p className="text-xs text-yellow-500/90">
+            Перезапуск сервиса меняет состояние хоста — потребуется пароль дашборда.
           </p>
         </div>
       </Card>
