@@ -25,6 +25,11 @@ networking. Use the `hostrunner` MCP tools instead:
   means the process has not started producing output yet, not that the log is
   empty.
 - `hostrunner_cancel` — stop a hung job.
+- Godot CLI on the host: `godot_version`, `godot_check` (`res://…gd`),
+  `godot_import`, `godot_run` (`[frames]`), `godot_export` (`<preset>
+  <relative-output>`). Set `cwd` to the project directory (with
+  `project.godot`); the container has no Godot, and export needs host export
+  templates.
 
 Pass `waitMs: 0` for long E2E runs, then poll `hostrunner_status` until the
 status is terminal, using `hostrunner_tail` in between. Never attempt to bypass

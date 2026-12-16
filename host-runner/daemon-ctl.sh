@@ -10,6 +10,15 @@
 set -euo pipefail
 
 UNIT="${HOSTRUNNER_SYSTEMD_UNIT:-aag-host-runner.service}"
+# The daemon runs this tool through its filtered environment, which drops
+# XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS from the systemd user session, so
+# `systemctl --user` could not find its bus. Derive them from the uid instead.
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$(id -u)" ]; then
+  export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+fi
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ]; then
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+fi
 action="${1:-status}"
 
 case "$action" in

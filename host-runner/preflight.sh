@@ -6,6 +6,15 @@
 # or mutated. Missing tools report ok:false with a hint, never abort the run.
 set -uo pipefail
 
+# The daemon runs this probe with a filtered env (no XDG_RUNTIME_DIR), which
+# made `systemctl --user` report "unknown" even while the unit is active.
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$(id -u)" ]; then
+  export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+fi
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ]; then
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+fi
+
 probe() {
   # probe <key> <command...>
   local key="$1"; shift
@@ -56,6 +65,16 @@ fi
 else
   add '"docker_compose":{"ok":false,"version":null,"hint":"need docker compose plugin or docker-compose v1"}'
 fi
+
+# Godot lives on the host (the container image has no editor), so the same
+# wrapper the godot_* hostrunner tools use is the authoritative probe.
+godot_cli="$(dirname "$0")/godot-cli.sh"
+if [ -x "$godot_cli" ]; then
+  add "$(probe godot "$godot_cli" version | sed 's/,$//')"
+else
+  add '"godot":{"ok":false,"version":null,"hint":"host-runner/godot-cli.sh is missing"}'
+fi
+
 if have systemctl; then
   state="$(systemctl --user is-active aag-host-runner.service 2>/dev/null || echo unknown)"
   printf '{"checks":{%s},"systemdUser":{"ok":%s,"unit":"aag-host-runner.service","state":"%s"}}\n' \

@@ -1,6 +1,6 @@
 ---
 name: host-console
-description: Use when a task needs a command on the host — Docker, Compose, host files, E2E stack, PHP/Playwright tests. Trigger on "хост", "команда на хосте", "host console", "hostrunner", "docker", "докер", "e2e stack", "e2e-stack", "поднять e2e", "изолированный стек", "E2E API", or when `e2e_real` fails its preflight.
+description: Use when a task needs a command on the host — Docker, Compose, Godot, host files, E2E stack, PHP/Playwright tests. Trigger on "хост", "команда на хосте", "host console", "hostrunner", "docker", "докер", "godot", "годот", "gdscript", "project.godot", "e2e stack", "e2e-stack", "поднять e2e", "изолированный стек", "E2E API", or when `e2e_real` fails its preflight.
 ---
 
 # Консоль хоста через hostrunner
@@ -23,6 +23,11 @@ description: Use when a task needs a command on the host — Docker, Compose, ho
 | `docker_compose_restart` | `docker-compose … restart <service>` |
 | `docker_exec_read` | read-only команды внутри `acp-agenter-acp-ui` / `koda-proxy` |
 | `docker_artisan_core` | allowlisted Artisan внутри сервиса `core` dev-стека science-to-regions: `--version`, `migrate`, `migrate:status`, `db:seed`, `route:list`, `about` |
+| `godot_version` | версия Godot на хосте (`godot --version`) |
+| `godot_check` | разбор GDScript без запуска (`--headless --check-only --script res://…gd`) |
+| `godot_import` | импорт ассетов и обновление `.godot/` (`--headless --import`) |
+| `godot_run` | headless-прогон проекта N кадров (`--headless --quit-after N`) |
+| `godot_export` | экспорт по пресету (`--headless --export-release <preset> <path>`) |
 | `e2e_stack_up` | поднять изолированный E2E-стек science-to-regions |
 | `e2e_real` | реальные E2E-тесты (Playwright) на хосте |
 | `php_test` / `php_lint` / `phpstan` / `composer_test` | PHP-инструменты хоста |
@@ -46,9 +51,41 @@ Compose-инструменты используют фиксированный �
 `waitMs: 0`, затем опрашивай `hostrunner_status` и читай `hostrunner_tail`.
 `cwd` должен быть внутри `allowedRoots` (по умолчанию `/home/maxim/Projects`).
 
+## Godot на хосте
+
+В контейнере Godot нет — редактор и шаблоны экспорта стоят на хосте
+(сейчас `~/Programs/Godot/Godot_v4.6-stable_linux.x86_64`). Для любого
+Godot-проекта задавай `cwd` = каталог с `project.godot` и вызывай `godot_*`
+через `hostrunner_run`:
+
+```json
+{"tool":"godot_version","cwd":"/home/maxim/Projects/GodotGames/ferst-game","waitMs":0}
+{"tool":"godot_check","cwd":"/home/maxim/Projects/GodotGames/ferst-game","args":["res://scripts/player.gd"],"waitMs":0}
+{"tool":"godot_import","cwd":"/home/maxim/Projects/GodotGames/ferst-game","waitMs":0}
+{"tool":"godot_run","cwd":"/home/maxim/Projects/GodotGames/ferst-game","args":["300"],"waitMs":0}
+{"tool":"godot_export","cwd":"/home/maxim/Projects/GodotGames/ferst-game","args":["Linux/X11","build/game.x86_64"],"waitMs":0}
+```
+
+- Все команды идут с `--headless`: окно редактора не открывается, вывод и
+  ошибки — в логе задания (`hostrunner_tail`); ненулевой `exitCode` = ошибка
+  парсинга или рантайма.
+- `godot_check`: скрипт задаётся только как `res://…gd` внутри проекта;
+  `Parse Error` в `stderrTail` и `failed` = синтаксическая ошибка.
+- `godot_run`: аргумент — число кадров (1..100000, по умолчанию 120); удобно
+  для смоук-теста запуска сцены (`print` из `_ready` виден в логе).
+- `godot_import`: обновляет `.godot/` и импорт ассетов; запускай после
+  добавления/переименования ресурсов.
+- `godot_export`: пресет должен существовать в `export_presets.cfg`, путь
+  вывода — относительный, внутри проекта, каталог уже создан; на хосте должны
+  быть установлены export templates.
+- Если Godot не найден, положи его в PATH демона или задай `GODOT_BIN` в
+  `envAllowlist` (`~/.aag-host-runner/tools.json`); проверить —
+  `godot_version` или `host_preflight`.
+
 ## Правила
 
-- Не запускай `docker`/`docker-compose` из контейнера — их там нет.
+- Не запускай `docker`/`docker-compose`/`godot` из контейнера — их там нет.
+  Godot — только через `godot_*` hostrunner.
 - Не обходи whitelist: произвольный `docker run`, монтирование хоста и запись
   в контейнеры через пул недоступны осознанно. `docker_exec_read` — только
   чтение (`printenv`, `ls`, `cat`, `grep`, `head`, `tail`, `stat`, `find`).

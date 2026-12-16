@@ -104,8 +104,8 @@ Whitelist живёт **на хосте**, в `~/.aag-host-runner/tools.json` —
 ```
 
 Шаблон по умолчанию содержит `e2e_playwright`, `e2e_playwright_ui`, `php_test`,
-`php_lint`, `phpstan`, `composer_test`, `e2e_real`, `e2e_stack_up` и набор
-инструментов Docker хоста (см. ниже).
+`php_lint`, `phpstan`, `composer_test`, `e2e_real`, `e2e_stack_up`, набор
+инструментов Docker хоста и инструменты Godot хоста (см. ниже).
 
 ### Работа с Docker хоста
 
@@ -134,11 +134,11 @@ compose + hostrunner + koda-proxy overlay); аргументом принима�
 в сервисе `core` (обёртка `docker-artisan-core.sh` без шелла).
 
 Живой whitelist лежит **на хосте** в `~/.aag-host-runner/tools.json` и не виден
-из контейнера. Демон теперь **сам восстанавливает** недостающие `docker_*`
-инструменты из шаблона `host-runner/tools.json`, который лежит рядом с его кодом:
-при старте, при изменении конфига по mtime и при изменении самого шаблона.
-Существующие записи не перетираются. Веб-интерфейс показывает снимок демона —
-список обновится без ручных правок whitelist.
+из контейнера. Демон теперь **сам восстанавливает** недостающие `docker_*` и
+`godot_*` инструменты из шаблона `host-runner/tools.json`, который лежит рядом
+с его кодом: при старте, при изменении конфига по mtime и при изменении самого
+шаблона. Существующие записи не перетираются. Веб-интерфейс показывает снимок
+демона — список обновится без ручных правок whitelist.
 
 Чтобы подключить новую логику, **один раз** перезапустите сервис на хосте:
 
@@ -154,6 +154,39 @@ systemctl --user restart aag-host-runner
 Важно: Docker-команды — это **не отдельные MCP-инструменты**. В MCP остаются
 `hostrunner_run`/`status`/`tail`/`cancel`; Docker-операции вызываются через
 `hostrunner_run` с именем инструмента из whitelist.
+
+### Godot на хосте
+
+В контейнере Godot нет, поэтому Godot CLI на хосте доступен через отдельный
+пул инструментов (обёртка `host-runner/godot-cli.sh`, всегда `--headless`):
+
+| Инструмент | Что делает |
+| --- | --- |
+| `godot_version` | `godot --version` |
+| `godot_check` | `godot --headless --path <cwd> --check-only --script <res://…gd>` |
+| `godot_import` | `godot --headless --path <cwd> --import` |
+| `godot_run` | `godot --headless --path <cwd> --quit-after <frames>` (по умолчанию 120) |
+| `godot_export` | `godot --headless --path <cwd> --export-release <preset> <project>/<output>` |
+
+`cwd` — каталог проекта с `project.godot` (проверяется по `allowedRoots`).
+Аргументы валидируются и шаблоном (`argPattern`, `allowArgs`), и самой
+обёрткой: `godot_check` принимает только `res://…gd` без `..`; `godot_export` —
+имя пресета из `export_presets.cfg` и относительный путь вывода внутри проекта
+(каталог должен существовать). Для экспорта на хосте нужны установленные export
+templates; `check`/`import`/`run` требуют Godot 4.4+.
+
+Бинарник ищется так: `GODOT_BIN` (если добавлен в `envAllowlist`), затем
+`godot`/`godot4*` в PATH демона, `~/.local/bin`, `/snap/bin`, `/usr/local/bin`,
+`/usr/bin`, `/opt/godot*/godot`, `~/Programs/Godot/Godot_v*.x86_64` и
+`~/Applications/Godot_v*.x86_64` (из нескольких версий берётся старшая).
+`godot_*` восстанавливаются в живом whitelist так же, как `docker_*`.
+
+```json
+{"tool":"godot_check","cwd":"/home/maxim/Projects/GodotGames/ferst-game","args":["res://scripts/player.gd"],"waitMs":0}
+{"tool":"godot_run","cwd":"/home/maxim/Projects/GodotGames/ferst-game","args":["300"],"waitMs":0}
+```
+
+`host_preflight` тоже проверяет `godot` (через `godot-cli.sh version`).
 
 ### Вспомогательный прокси для Koda (`koda-proxy.js`)
 
@@ -210,6 +243,11 @@ systemctl --user enable --now aag-host-runner
 systemctl --user status aag-host-runner
 journalctl --user -u aag-host-runner -f
 ```
+
+Демон запускает инструменты с фильтрованным окружением, поэтому
+`preflight.sh` и `daemon-ctl.sh` сами выводят `XDG_RUNTIME_DIR` (и
+`DBUS_SESSION_BUS_ADDRESS`) из uid — иначе `systemctl --user` не находит шину и
+`daemon_ctl status` падает с «Failed to connect to user scope bus».
 
 ### 4. Контейнер
 

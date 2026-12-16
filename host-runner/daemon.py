@@ -113,11 +113,12 @@ TEMPLATE_PATH = Path(__file__).with_name("tools.json")
 
 
 def merge_bundled_tools(data: dict) -> bool:
-    """Add missing docker_* tools from the template shipped next to the daemon.
+    """Add missing bundled tools from the template shipped next to the daemon.
 
-    The daemon itself runs from this repository, so the template has the same
-    trust level as the daemon code. Existing entries always win: operator
-    edits in the live whitelist are never overwritten.
+    Bundled means the docker_* pool, the godot_* host CLI wrappers and the fixed
+    host controls. The daemon itself runs from this repository, so the template
+    has the same trust level as the daemon code. Existing entries always win:
+    operator edits in the live whitelist are never overwritten.
     """
     try:
         template = json.loads(TEMPLATE_PATH.read_text(encoding="utf-8"))
@@ -139,15 +140,16 @@ def merge_bundled_tools(data: dict) -> bool:
 def is_bundled_tool(name: str) -> bool:
     """Tools the daemon may self-heal into the live whitelist from the template.
 
-    `docker_*` are generated per-project; the rest are fixed host controls the
-    dashboard and agents rely on (daemon_ctl, vpn_switch, host_preflight).
-    Anything else in the template stays operator-managed.
+    `docker_*` are generated per-project and `godot_*` wrap the host Godot CLI;
+    the rest are fixed host controls the dashboard and agents rely on
+    (daemon_ctl, vpn_switch, host_preflight). Anything else in the template
+    stays operator-managed.
     """
-    return name.startswith("docker_") or name in {
-        "daemon_ctl",
-        "vpn_switch",
-        "host_preflight",
-    }
+    return (
+        name.startswith("docker_")
+        or name.startswith("godot_")
+        or name in {"daemon_ctl", "vpn_switch", "host_preflight"}
+    )
 
 
 def load_config(path: Path) -> dict:

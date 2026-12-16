@@ -9,7 +9,8 @@
     "LC_ALL",
     "TZ",
     "PLAYWRIGHT_BROWSERS_PATH",
-    "COMPOSER_HOME"
+    "COMPOSER_HOME",
+    "GODOT_BIN"
   ],
   "maxConcurrent": 1,
   "maxPending": 50,
@@ -194,12 +195,60 @@
       "maxTimeoutMs": 900000
     },
     "host_preflight": {
-      "description": "Read-only host capability probe (node/python3/docker/compose/systemd-user) printed as JSON — used by the onboarding wizard",
+      "description": "Read-only host capability probe (node/python3/docker/compose/systemd-user/godot) printed as JSON — used by the onboarding wizard",
       "argv": [
         "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/preflight.sh"
       ],
       "allowArgs": false,
       "timeoutMs": 60000
+    },
+    "godot_version": {
+      "description": "Print the host Godot version (headless CLI)",
+      "argv": [
+        "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/godot-cli.sh",
+        "version"
+      ],
+      "allowArgs": false,
+      "timeoutMs": 60000
+    },
+    "godot_check": {
+      "description": "Parse a GDScript file with the host Godot (--headless --check-only --script); cwd must be the Godot project",
+      "argv": [
+        "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/godot-cli.sh",
+        "check"
+      ],
+      "argPattern": "^res://(?!.*\\.\\.)[A-Za-z0-9_./-]+\\.gd$",
+      "timeoutMs": 120000
+    },
+    "godot_import": {
+      "description": "Refresh a Godot project's imports (--headless --import); cwd must be the Godot project",
+      "argv": [
+        "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/godot-cli.sh",
+        "import"
+      ],
+      "allowArgs": false,
+      "timeoutMs": 600000,
+      "maxTimeoutMs": 1800000
+    },
+    "godot_run": {
+      "description": "Run a Godot project headless for N frames (default 120) and report runtime errors; cwd must be the Godot project",
+      "argv": [
+        "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/godot-cli.sh",
+        "run"
+      ],
+      "argPattern": "^[0-9]{1,6}$",
+      "timeoutMs": 300000,
+      "maxTimeoutMs": 1800000
+    },
+    "godot_export": {
+      "description": "Export a Godot project with a configured preset (--headless --export-release); args: preset name, output path relative to the project",
+      "argv": [
+        "/home/maxim/Projects/personal-projects/acp-agenter-max-exp/host-runner/godot-cli.sh",
+        "export"
+      ],
+      "argPattern": "^(?!/)(?!.*\\.\\.)[A-Za-z0-9_./ @-]+$",
+      "timeoutMs": 900000,
+      "maxTimeoutMs": 1800000
     }
   }
 }
