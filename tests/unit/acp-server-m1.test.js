@@ -21,6 +21,12 @@ process.env.NINEROUTER_HOST_RUNNER = "0";
 // Pin the sqlang binary lookup to a missing path: a host that happens to
 // have sqlang installed must not leak an extra MCP into assertions.
 process.env.ACPAGENTER_SQLANG_BIN = "/nonexistent/sqlang";
+// Same for godot-mcp: the image installs it at /usr/local/bin, and a session
+// assertion must not depend on which binaries the running host has.
+process.env.ACPAGENTER_GODOT_MCP_BIN = "/nonexistent/godot-mcp";
+// Keep the cancel grace period short so tests do not wait the production
+// default (5s) for the façade to resolve an unanswered cancelled prompt.
+process.env.ACP_CANCEL_GRACE_MS = "50";
 
 let createAcpServer;
 let upsertAcpDialogue;
@@ -382,6 +388,74 @@ describe("ACP server M1 — transport hygiene", () => {
     const sessionId = out[1].result.sessionId;
     await server.handle({ jsonrpc: "2.0", id: 9, method: "session/cancel", params: { sessionId } });
     expect(out.at(-1)).toMatchObject({ id: 9, result: {} });
+  });
+
+  it("replays a cancel that lands during prompt setup and resolves the turn as cancelled", async () => {
+    // The cancel arrives while session/prompt is still in its setup awaits —
+    // there is no live prompt to forward it to, so it is only stamped. Once
+    // the prompt reaches the child, the façade must replay the cancel in
+    // order and still resolve the client's request as cancelled.
+    const rpcSent = [];
+    const rawSent = [];
+    const child = fakeChild({
+      sendRpc: (method, params) => {
+        rpcSent.push({ method, params });
+        return 777;
+      },
+      sendRpcRaw: (frame) => {
+        rawSent.push(frame);
+        return true;
+      },
+    });
+    const { server, out } = harness({ openChild: async () => child });
+    await init(server);
+    await server.handle({ jsonrpc: "2.0", id: 2, method: "session/new", params: { cwd: CWD } });
+    const sessionId = out[1].result.sessionId;
+
+    const promptPromise = server.handle({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "session/prompt",
+      params: { sessionId, prompt: [{ type: "text", text: "hi" }] },
+    });
+    await server.handle({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId } });
+    await promptPromise;
+
+    expect(rpcSent.map((m) => m.method)).toContain("session/prompt");
+    expect(rawSent.filter((f) => f.method === "session/cancel").length).toBeGreaterThanOrEqual(2);
+    expect(out.find((f) => f.id === 3)).toMatchObject({ result: { stopReason: "cancelled" } });
+  });
+
+  it("resolves a cancelled prompt after the grace period when the child stays silent", async () => {
+    // Mid-turn cancel: forwarded to the child immediately, but the child
+    // never answers the in-flight prompt — the façade must not hold the
+    // client's request open until the 15-minute stall timeout.
+    const rawSent = [];
+    const child = fakeChild({
+      sendRpc: () => 42,
+      sendRpcRaw: (frame) => {
+        rawSent.push(frame);
+        return true;
+      },
+    });
+    const { server, out } = harness({ openChild: async () => child });
+    await init(server);
+    await server.handle({ jsonrpc: "2.0", id: 2, method: "session/new", params: { cwd: CWD } });
+    const sessionId = out[1].result.sessionId;
+
+    const promptPromise = server.handle({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "session/prompt",
+      params: { sessionId, prompt: [{ type: "text", text: "hi" }] },
+    });
+    // Let the prompt reach sendRpc, then cancel while the child is silent.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await server.handle({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId } });
+    await promptPromise;
+
+    expect(rawSent.at(-1)).toMatchObject({ method: "session/cancel" });
+    expect(out.find((f) => f.id === 3)).toMatchObject({ result: { stopReason: "cancelled" } });
   });
 
   it("survives a handler that throws, still replying exactly once", async () => {

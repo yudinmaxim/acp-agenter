@@ -166,6 +166,13 @@ export const ACP_ADAPTER_RETRY_COOLDOWN_MS = 600000;
 // Env: ACP_PROMPT_STALL_TIMEOUT_MS.
 export const ACP_PROMPT_STALL_TIMEOUT_MS = envMs("ACP_PROMPT_STALL_TIMEOUT_MS", 15 * 60 * 1000);
 
+// Grace period after session/cancel is forwarded to the child before the
+// façade resolves the prompt itself as cancelled. Some agents are slow to
+// honor cancel or never answer the in-flight prompt — without this the
+// client's STOP appears to do nothing until the stall timeout fires.
+// Env: ACP_CANCEL_GRACE_MS.
+export const ACP_CANCEL_GRACE_MS = envMs("ACP_CANCEL_GRACE_MS", 5000);
+
 // Optional lifecycle tracing for ACP child processes (see acpBase.acpTrace).
 //
 // Off by default: when both are empty nothing is written and the cost is a

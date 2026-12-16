@@ -26,7 +26,7 @@ import { trackPendingRequest, saveRequestUsage } from "../../src/lib/usageDb.js"
 import { makeKv } from "../../src/lib/db/helpers/kvStore.js";
 import { applyAgentSkills, agentSkillReceipt, estimateTokens } from "../executors/lib/acpCommon.js";
 import { DEFAULT_SKILL_IDS } from "../../src/shared/constants/skills.js";
-import { ACP_PROMPT_STALL_TIMEOUT_MS, ACP_TOOL_USE_NOTES } from "../config/runtimeConfig.js";
+import { ACP_CANCEL_GRACE_MS, ACP_PROMPT_STALL_TIMEOUT_MS, ACP_TOOL_USE_NOTES } from "../config/runtimeConfig.js";
 import { redactSecrets } from "../../src/lib/secretRedaction.js";
 import { addTurnMemory, digestMemory } from "../../src/lib/db/repos/projectMemoryRepo.js";
 import { ensureStructureMemory } from "../../src/lib/memory/projectScanner.js";
@@ -666,6 +666,12 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     const dialogue = dialogues.get(sessionId);
     if (!dialogue) return fail(id, INVALID_PARAMS, "session not found");
 
+    // Snapshot the cancel counter: a session/cancel landing anywhere between
+    // here and the prompt send has no live prompt to attach to, so
+    // onSessionCancel only stamps cancelSeq and this prompt replays the
+    // cancel once the child is ready (see the check before session/prompt).
+    const cancelSeqAtEntry = dialogue.cancelSeq || 0;
+
     try {
       await ensureActiveChild(dialogue);
     } catch (err) {
@@ -787,7 +793,17 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     log("info", `session/prompt started provider=${dialogue.provider} model=${accountingModel} promptBlocks=${effectivePrompt.length}`);
 
     let unsubscribePrompt = null;
+    let onceSettled = false;
+    let resolveOnceResult = null;
+    let cancelGraceTimer = null;
+    const settlePrompt = () => {
+      if (onceSettled) return;
+      onceSettled = true;
+      clearTimeout(cancelGraceTimer);
+      resolveOnceResult?.();
+    };
     const onceResult = new Promise((resolve) => {
+      resolveOnceResult = resolve;
       armStallTimer = () => {
         clearTimeout(stallTimer);
         stallTimer = setTimeout(() => {
@@ -796,7 +812,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
             message: `agent stopped responding (no update for ${Math.round(ACP_PROMPT_STALL_TIMEOUT_MS / 1000)}s)`,
           };
           unsubscribePrompt?.();
-          resolve();
+          settlePrompt();
         }, ACP_PROMPT_STALL_TIMEOUT_MS);
       };
       const handler = (msg) => {
@@ -865,7 +881,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
           if (msg.error) {
             promptError = msg.error;
             unsubscribePrompt?.();
-            resolve();
+            settlePrompt();
             return;
           }
           stopReason = ["end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled"].includes(msg.result?.stopReason)
@@ -873,12 +889,29 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
             : "end_turn";
           promptUsage = msg.result?.usage || null;
           unsubscribePrompt?.();
-          resolve();
+          settlePrompt();
         }
       };
       unsubscribePrompt = child.onMessage(handler);
     });
     armStallTimer();
+
+    // session/cancel is forwarded to the child by onSessionCancel; this hook
+    // arms a grace timer so a child that is slow to honor cancel — or never
+    // answers the in-flight prompt at all — cannot hold the client's request
+    // open until the stall timeout. A prompt that settles normally first
+    // makes the timer a no-op via onceSettled.
+    dialogue.requestPromptCancel = () => {
+      if (onceSettled || cancelGraceTimer) return;
+      cancelGraceTimer = setTimeout(() => {
+        cancelGraceTimer = null;
+        log("warn", `session/cancel grace expired provider=${dialogue.provider} — resolving prompt as cancelled without child response`);
+        stopReason = "cancelled";
+        unsubscribePrompt?.();
+        settlePrompt();
+      }, ACP_CANCEL_GRACE_MS);
+      cancelGraceTimer.unref?.();
+    };
 
     promptResult = child.sendRpc("session/prompt", { sessionId: childSessionId, prompt: effectivePrompt });
 
@@ -887,6 +920,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       clearTimeout(stallTimer);
       unsubscribePrompt?.();
       rollbackReplay();
+      if (dialogue.requestPromptCancel) dialogue.requestPromptCancel = null;
       if (userEntryIndex >= 0 && dialogue.history[userEntryIndex]) {
         dialogue.history[userEntryIndex].status = "error";
       }
@@ -894,6 +928,20 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       dialogue.promptInFlight = false;
       acpActivity.remove(activityKey).catch(() => {});
       return fail(id, INTERNAL_ERROR, "failed to send session/prompt to child");
+    }
+
+    // A session/cancel that arrived while this turn was still being set up
+    // (child spawn, skill/memory prep) was only stamped on cancelSeq — there
+    // was no live prompt to forward it to. Replay it now, in order behind
+    // the prompt on the child's stdin, and arm the same grace resolution.
+    if ((dialogue.cancelSeq || 0) !== cancelSeqAtEntry) {
+      log("info", `replaying session/cancel received during prompt setup provider=${dialogue.provider}`);
+      child.sendRpcRaw?.({
+        jsonrpc: "2.0",
+        method: "session/cancel",
+        params: { sessionId: childSessionId },
+      });
+      dialogue.requestPromptCancel?.();
     }
 
     try {
@@ -949,6 +997,8 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       log("info", `session/prompt completed provider=${dialogue.provider} stopReason=${stopReason || "unknown"} assistantChars=${assistantText.length}`);
     } finally {
       clearTimeout(stallTimer);
+      clearTimeout(cancelGraceTimer);
+      dialogue.requestPromptCancel = null;
       const status = stopReason === "end_turn" ? "200 OK" : "FAILED 502";
       trackPendingRequest(accountingModel, dialogue.provider, dialogue.connectionId, false, status !== "200 OK");
       // Input-only agents (Koda) leave output blank; a transcript estimate is
@@ -1214,8 +1264,16 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
   async function onSessionCancel(id, params) {
     const sessionId = params?.sessionId;
     const dialogue = dialogues.get(sessionId);
-    if (!dialogue?.child) {
+    if (!dialogue) {
       if (id !== undefined && id !== null) fail(id, INVALID_PARAMS, "session not found");
+      return;
+    }
+    // Stamp before any early return: a cancel landing while the prompt is
+    // still being set up (child spawn, skill/memory prep) has no live prompt
+    // and possibly no child yet — onSessionPrompt replays it via cancelSeq.
+    dialogue.cancelSeq = (dialogue.cancelSeq || 0) + 1;
+    if (!dialogue.child) {
+      if (id !== undefined && id !== null) reply(id, {});
       return;
     }
     // session/cancel is a *notification* in ACP: agents register it on the
@@ -1232,6 +1290,10 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       return;
     }
     dialogue.promptInFlight = false;
+    // Arm the grace timer: if the child honors cancel quickly the prompt
+    // settles on its own; otherwise we resolve it as cancelled ourselves so
+    // the client's STOP is not held open by an unresponsive agent.
+    dialogue.requestPromptCancel?.();
     // A notification has no response to wait for; if the client sent the
     // non-standard request form anyway, acknowledge immediately.
     if (id !== undefined && id !== null) reply(id, {});
