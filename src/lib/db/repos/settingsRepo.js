@@ -76,7 +76,7 @@ const DEFAULT_SETTINGS = {
   disabledProviders: [],
   // Dashboard toggles for the MCP servers the router injects into agent
   // sessions itself (project memory, sqlang, host runner). Missing key = on.
-  acpBuiltinMcp: { memory: true, sqlang: true, hostrunner: true },
+  acpBuiltinMcp: { memory: true, sqlang: true, hostrunner: true, godot: true },
 };
 
 async function readRaw() {

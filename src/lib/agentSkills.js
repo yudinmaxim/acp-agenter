@@ -3,10 +3,19 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DATA_DIR } from "@/lib/dataDir";
 import { getSettings, updateSettings } from "@/lib/localDb";
-import { SKILLS, getSkillSourceUrl, matchesSkillActivation } from "@/shared/constants/skills";
+import {
+  SKILLS,
+  SKILL_BUNDLES,
+  getSkillBundle,
+  getSkillSourceUrl,
+  matchesSkillActivation,
+} from "@/shared/constants/skills";
+import { BUNDLE_ARCHIVE_LIMITS, extractBundleSkills, isSafeSkillFilePath } from "@/lib/skillBundleArchive";
 
 const INSTALLED_DIR = path.join(DATA_DIR, "skills");
 const MAX_SKILL_BYTES = 256 * 1024;
+const MAX_BUNDLE_ARCHIVE_BYTES = BUNDLE_ARCHIVE_LIMITS.maxArchiveBytes;
+const BUNDLE_FETCH_TIMEOUT_MS = 30000;
 const bundledSkillPath = (id) => fileURLToPath(new URL(`../../skills/${id}/SKILL.md`, import.meta.url));
 
 export function getAgentSkillDirectory() {
@@ -39,11 +48,133 @@ export async function getAgentSkillsState() {
   return result;
 }
 
+/**
+ * Bundle cards for the dashboard: version, requirements and how much of the
+ * package is already installed. The bundle is a group action over SKILLS
+ * members, so it never adds a second copy of the same 23 rows.
+ */
+export async function getSkillBundlesState() {
+  const skills = await getAgentSkillsState();
+  const byId = new Map(skills.map((skill) => [skill.id, skill]));
+  return SKILL_BUNDLES.map((bundle) => {
+    const installedIds = bundle.skillIds.filter((id) => byId.get(id)?.installed);
+    return {
+      id: bundle.id,
+      name: bundle.name,
+      description: bundle.description,
+      repoUrl: bundle.repoUrl,
+      ref: bundle.ref,
+      commit: bundle.commit,
+      compatibility: bundle.compatibility,
+      requirements: bundle.requirements,
+      total: bundle.skillIds.length,
+      installedCount: installedIds.length,
+      installedIds,
+      installed: installedIds.length === bundle.skillIds.length,
+    };
+  });
+}
+
+async function downloadBundleArchive(bundle) {
+  let response;
+  try {
+    response = await fetch(bundle.archiveUrl, { signal: AbortSignal.timeout(BUNDLE_FETCH_TIMEOUT_MS) });
+  } catch {
+    throw Object.assign(new Error(`Не удалось скачать пакет ${bundle.name}`), { status: 502 });
+  }
+  if (!response.ok) {
+    throw Object.assign(new Error(`Не удалось скачать пакет ${bundle.name} (HTTP ${response.status})`), { status: 502 });
+  }
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (!buffer.length || buffer.byteLength > MAX_BUNDLE_ARCHIVE_BYTES) {
+    throw Object.assign(new Error(`Архив пакета ${bundle.name} пустой или слишком большой`), { status: 422 });
+  }
+  return buffer;
+}
+
+/**
+ * Replace a skill directory with the files from the bundle archive. The temp
+ * directory keeps a failed unpack from destroying the previous install.
+ */
+async function writeBundleSkill(bundle, skillId, files) {
+  if (!Array.isArray(files) || !files.length) {
+    throw Object.assign(new Error(`В пакете нет файлов скилла ${skillId}`), { status: 422 });
+  }
+  if (!files.some((file) => file.path === "SKILL.md")) {
+    throw Object.assign(new Error(`В пакете нет SKILL.md для ${skillId}`), { status: 422 });
+  }
+
+  const dir = path.join(INSTALLED_DIR, skillId);
+  const temp = path.join(INSTALLED_DIR, `.install-${skillId}-${process.pid}-${Date.now()}`);
+  await fs.rm(temp, { recursive: true, force: true });
+  try {
+    for (const file of files) {
+      if (!isSafeSkillFilePath(file.path)) {
+        throw Object.assign(new Error(`Небезопасный путь в пакете: ${file.path}`), { status: 422 });
+      }
+      const target = path.join(temp, file.path);
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(target, file.data, { mode: 0o600 });
+    }
+    await fs.rm(dir, { recursive: true, force: true });
+    await fs.mkdir(INSTALLED_DIR, { recursive: true });
+    await fs.rename(temp, dir);
+  } finally {
+    await fs.rm(temp, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/** Enable several freshly written skills with one settings write. */
+async function enableSkillStates(ids) {
+  if (!ids.length) return;
+  const settings = await getSettings();
+  const agentSkills = settings.agentSkills && typeof settings.agentSkills === "object" ? settings.agentSkills : {};
+  const next = { ...agentSkills };
+  for (const id of ids) next[id] = { enabled: true };
+  await updateSettings({ agentSkills: next });
+}
+
+async function installBundleSkills(bundle, skillIds) {
+  const archive = await downloadBundleArchive(bundle);
+  const extracted = extractBundleSkills(archive, bundle);
+  const installed = [];
+  const failed = [];
+  for (const skillId of skillIds) {
+    try {
+      await writeBundleSkill(bundle, skillId, extracted.get(skillId));
+      installed.push(skillId);
+    } catch (error) {
+      failed.push({ id: skillId, error: error.message || "Не удалось установить скилл" });
+    }
+  }
+  await enableSkillStates(installed);
+  return { bundleId: bundle.id, installed, failed };
+}
+
+/**
+ * Install every skill of a pinned bundle. Partial failures are reported per
+ * skill instead of aborting the whole package: the successfully unpacked ones
+ * stay installed and enabled.
+ */
+export async function installSkillBundle(bundleId) {
+  const bundle = getSkillBundle(bundleId);
+  if (!bundle) throw Object.assign(new Error("Неизвестный пакет скиллов"), { status: 404 });
+  return installBundleSkills(bundle, bundle.skillIds);
+}
+
 export async function installAgentSkill(id) {
   const skill = SKILLS.find((entry) => entry.id === id);
   if (!skill) throw Object.assign(new Error("Неизвестный скилл"), { status: 404 });
   if (skill.bundled) {
     await updateSkillState(id, { enabled: true });
+    return;
+  }
+  if (skill.bundle) {
+    const bundle = getSkillBundle(skill.bundle);
+    if (!bundle) throw Object.assign(new Error("Пакет этого скилла не настроен"), { status: 400 });
+    const result = await installBundleSkills(bundle, [id]);
+    const failure = result.failed.find((entry) => entry.id === id);
+    if (failure) throw Object.assign(new Error(failure.error), { status: 422 });
     return;
   }
   const source = getSkillSourceUrl(id);

@@ -4,6 +4,7 @@ import { getMcpServers } from "@/models";
 import { getMcpProxyKey, MCP_PROXY_KEY_HEADER } from "@/lib/mcp/proxyKey";
 import { isBuiltinMcpEnabled } from "@/lib/mcp/builtinMcp";
 import { sqlangMcpTarget } from "@/lib/mcp/sqlangTarget";
+import { godotMcpTarget } from "@/lib/mcp/godotTarget";
 
 const HOST_RUNNER_DEFAULT_IN = "/var/lib/aag-runner/in";
 const HOST_RUNNER_DEFAULT_OUT = "/var/lib/aag-runner/out";
@@ -115,9 +116,10 @@ export async function buildMcpProxyTargets() {
 
   // Built-in stdio servers honour the dashboard toggles (settings
   // .acpBuiltinMcp, default on) on top of their own env gates.
-  const [hostrunnerOn, sqlangOn] = await Promise.all([
+  const [hostrunnerOn, sqlangOn, godotOn] = await Promise.all([
     isBuiltinMcpEnabled("hostrunner"),
     isBuiltinMcpEnabled("sqlang"),
+    isBuiltinMcpEnabled("godot"),
   ]);
   if (hostrunnerOn) {
     const local = hostRunnerTarget();
@@ -126,6 +128,10 @@ export async function buildMcpProxyTargets() {
   if (sqlangOn) {
     const sqlang = sqlangMcpTarget();
     if (sqlang) targets.push(sqlang);
+  }
+  if (godotOn) {
+    const godot = godotMcpTarget();
+    if (godot) targets.push(godot);
   }
   return targets;
 }

@@ -35,6 +35,11 @@ const BUILTIN_MCPS = [
     name: "Host runner",
     desc: "Whitelisted host-side commands via queue files. Also requires ACPAGENTER_HOST_RUNNER=1 and mounted queue dirs.",
   },
+  {
+    key: "godot",
+    name: "Godot",
+    desc: "Godot 4 project tools over stdio (OREBRON/godot-mcp): GDScript check with the project's Godot, run the game and read errors, input and frame stepping, screenshots, scene/node edits through the editor addon (undoable). Needs Godot 4.4+ and the godot-mcp binary on PATH or ACPAGENTER_GODOT_MCP_BIN; scene/node tools also need addons/godot_mcp in the project.",
+  },
 ];
 
 const BUILTIN_DEFAULTS = Object.fromEntries(BUILTIN_MCPS.map((m) => [m.key, true]));

@@ -45,8 +45,14 @@ beforeEach(async () => {
   delete process.env.HOST_RUNNER_OUT_DIR;
   delete process.env.ACPAGENTER_SQLANG_MCP;
   process.env.ACPAGENTER_SQLANG_BIN = "/nonexistent/sqlang";
+  // Deterministic Godot: binary missing unless a test points at a temp file.
+  process.env.ACPAGENTER_GODOT_MCP_BIN = "/nonexistent/godot-mcp";
+  delete process.env.ACPAGENTER_GODOT_MCP;
+  delete process.env.ACPAGENTER_GODOT_MCP_PROJECT;
+  delete process.env.ACPAGENTER_GODOT_MCP_TOOLS;
+  delete process.env.GODOT_PATH;
   const { updateSettings } = await import("@/lib/db/repos/settingsRepo.js");
-  await updateSettings({ acpBuiltinMcp: { memory: true, sqlang: true, hostrunner: true } });
+  await updateSettings({ acpBuiltinMcp: { memory: true, sqlang: true, hostrunner: true, godot: true } });
 });
 
 /** Mirrors the union cursor-agent enforces, so a bad shape fails the test. */
@@ -188,8 +194,37 @@ describe("buildMcpProxyTargets", () => {
     expect(validateServers(targets)).toBeNull();
   });
 
-  it("keeps registry entries and appends the host runner", async () => {
-    await repo.createMcpServer({ name: "Jira", url: "https://jira.example/mcp" });
+  it("adds the Godot stdio server when the binary is configured", async () => {
+    const bin = "/tmp/aag-mcp-targets-test/godot-mcp";
+    fs.mkdirSync(path.dirname(bin), { recursive: true });
+    fs.writeFileSync(bin, "");
+    process.env.ACPAGENTER_GODOT_MCP_BIN = bin;
+    process.env.ACPAGENTER_GODOT_MCP_PROJECT = "/tmp/godot-game";
+    process.env.GODOT_PATH = "/usr/bin/godot";
+
+    const targets = await buildMcpProxyTargets();
+    expect(targets).toHaveLength(1);
+    const [target] = targets;
+    expect(target.name).toBe("godot");
+    expect(target.command).toBe(bin);
+    // --project keeps the server inside the project the operator configured.
+    expect(target.args).toEqual(["--project", "/tmp/godot-game"]);
+    expect(target.env).toEqual([{ name: "GODOT_PATH", value: "/usr/bin/godot" }]);
+    expect(validateServers(targets)).toBeNull();
+  });
+
+  it("skips Godot when the dashboard toggle is off", async () => {
+    const bin = "/tmp/aag-mcp-targets-test/godot-mcp";
+    fs.mkdirSync(path.dirname(bin), { recursive: true });
+    fs.writeFileSync(bin, "");
+    process.env.ACPAGENTER_GODOT_MCP_BIN = bin;
+    const { updateSettings } = await import("@/lib/db/repos/settingsRepo.js");
+    await updateSettings({ acpBuiltinMcp: { memory: true, sqlang: true, hostrunner: true, godot: false } });
+
+    expect(await buildMcpProxyTargets()).toEqual([]);
+  });
+
+  it("keeps registry entries and appends the host runner", async () => {    await repo.createMcpServer({ name: "Jira", url: "https://jira.example/mcp" });
     process.env.ACPAGENTER_HOST_RUNNER = "true";
     process.env.ACPAGENTER_HOST_RUNNER_PLUGIN = process.execPath;
 
