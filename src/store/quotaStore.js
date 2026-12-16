@@ -21,9 +21,83 @@ import {
   chooseHeaderConnections,
   shortAccountLabel,
 } from "@/shared/utils/quota";
+import {
+  alertAllowed,
+  changedQuotaReadings,
+  diffQuotaReadings,
+  formatQuotaAlert,
+  latestQuotaReadings,
+  quotaReadingFromChip,
+} from "@/shared/utils/quotaLog";
+import { useNotificationStore } from "./notificationStore";
 
 let pollTimer = null;
 let inFlight = null;
+// Previous poll per chip id, seeded from the persisted log so a page reload
+// keeps comparing against the last known value instead of starting blind.
+let lastReadings = new Map();
+// Alerts already shown, newest first, used for the cooldown. Also seeded from
+// the log: a refresh must not re-toast the same situation.
+let recentAlerts = [];
+let hydrated = false;
+let hydrating = null;
+
+async function hydrateLog() {
+  if (hydrated) return;
+  if (hydrating) return hydrating;
+  hydrating = (async () => {
+    try {
+      const res = await fetch("/api/quota/log", { cache: "no-store" });
+      if (res.ok) {
+        const body = await res.json();
+        lastReadings = latestQuotaReadings(body?.readings);
+        recentAlerts = Array.isArray(body?.alerts) ? body.alerts : [];
+      }
+    } catch {
+      // The log is advisory: without it there is simply no previous value to
+      // compare against, and polling continues.
+    }
+    hydrated = true;
+  })();
+  return hydrating;
+}
+
+async function persistLog(payload) {
+  try {
+    await fetch("/api/quota/log", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Same as above: a lost log entry must never affect the chips.
+  }
+}
+
+/**
+ * Log this poll and raise danger alerts.
+ *
+ * Only readings that changed are persisted: an unchanged number every minute
+ * would fill the rolling window in hours and say nothing. Alerts are derived
+ * from the same comparison, so a fast drop is recorded exactly once.
+ */
+function recordQuotaPoll(chips, now) {
+  const at = new Date(now).toISOString();
+  const readings = chips.map((chip) => quotaReadingFromChip(chip, at));
+  const alerts = diffQuotaReadings([...lastReadings.values()], readings).filter((alert) =>
+    alertAllowed(alert, recentAlerts, now)
+  );
+  const changed = changedQuotaReadings(lastReadings, readings);
+  for (const reading of readings) lastReadings.set(reading.id, reading);
+  if (!changed.length && !alerts.length) return;
+  if (alerts.length) {
+    recentAlerts = [...alerts, ...recentAlerts].slice(0, 100);
+    for (const alert of alerts) {
+      useNotificationStore.getState().warning(formatQuotaAlert(alert), "Лимиты");
+    }
+  }
+  persistLog({ readings: changed, alerts });
+}
 
 async function loadChips() {
   const listRes = await fetch("/api/providers/client?pageSize=500");
@@ -143,6 +217,20 @@ export const useQuotaStore = create((set, get) => ({
     await get().refresh({ force: true });
   },
 
+  /**
+   * Forget the quota log. The comparison state is reset with it, otherwise
+   * the next poll would immediately re-log the values that were just cleared.
+   */
+  clearLog: async () => {
+    try {
+      await fetch("/api/quota/log", { method: "DELETE" });
+    } catch {
+      /* the next poll logs again; the card refetches whatever was stored */
+    }
+    lastReadings = new Map();
+    recentAlerts = [];
+  },
+
   refresh: async ({ force = false } = {}) => {
     const { lastFetched } = get();
     if (!force && Date.now() - lastFetched < QUOTA_HEADER_CONFIG.pollIntervalMs) return;
@@ -153,10 +241,14 @@ export const useQuotaStore = create((set, get) => ({
     set({ loading: true });
     inFlight = (async () => {
       try {
+        // Compare against the persisted log before the first poll, so a reload
+        // does not lose the previous reading (and does not re-alert).
+        await hydrateLog();
         const { chips: all, pins } = await loadChips();
         // A pinned chip is always shown, even when the strip is full: that is
         // what "always" means. The rest fill what is left.
         const { shown, overflow } = selectHeaderChips(all, QUOTA_HEADER_CONFIG.maxChips);
+        recordQuotaPoll(all, Date.now());
         // When a provider contributes more than one chip — two Codex accounts,
         // say — the scale name is not enough to tell them apart, so the chip
         // names the account instead.

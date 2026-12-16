@@ -75,6 +75,14 @@ export const QUOTA_HEADER_CONFIG = {
   // How many scales to show before collapsing into a single "+N" chip. Bounded
   // because the chips are not the only thing competing for the header.
   maxChips: 3,
+  // Danger detection for the header chips (see shared/utils/quotaLog.js):
+  // a drop of this many percentage points between two polls counts as fast
+  // consumption, and a remaining percentage at or below `alertLowPct` is
+  // critical. One alert per chip and kind per cooldown, so a shrinking window
+  // does not produce a toast every minute.
+  alertDropPct: 20,
+  alertLowPct: 10,
+  alertCooldownMs: 30 * 60 * 1000,
 };
 
 // Quota auto-ping: keep 5h windows warm by sending a tiny request right after reset.

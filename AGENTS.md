@@ -35,6 +35,15 @@ Pass `waitMs: 0` for long E2E runs, then poll `hostrunner_status` until the
 status is terminal, using `hostrunner_tail` in between. Never attempt to bypass
 the whitelist with a shell command.
 
+## Agent-provided menus
+
+When data from an agent is used to build a menu (ACP modes, models,
+`configOptions`, skills, …), **augment our menu with it — never replace our
+menu**. Our own entries (model picker, execution mode, AcpAgenter skill, …) stay
+first and keep working; agent entries are appended after them and deduplicated
+by id. The same holds in the other direction: do not hide an agent option just
+because we already render something similar.
+
 ## Build
 
 - `npm run build` — webpack release build (used by Docker and CLI packaging).
