@@ -100,6 +100,19 @@ function requirePathList(value, { field, required = false }) {
   return out;
 }
 
+function requireAbsolutePath(value, { field, max = 4096 }) {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string") fail(`${field} must be a string`);
+  if (value.includes("\0")) fail(`${field} must not contain NUL`);
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (!path.isAbsolute(trimmed))
+    fail(`${field} must be an absolute path`);
+  if (trimmed.length > max)
+    fail(`${field} must be at most ${max} characters`);
+  return trimmed;
+}
+
 function validateToolEntry(name, raw) {
   if (!isPlainObject(raw)) fail(`tool "${name}" must be an object`);
 
@@ -242,6 +255,9 @@ export function validateHostRunnerConfig(input) {
     field: "auditFile",
     max: 4096,
   });
+  const godotBin = requireAbsolutePath(input.godotBin, {
+    field: "godotBin",
+  });
 
   const numeric = {};
   for (const [field, range] of Object.entries(LIMITS)) {
@@ -255,6 +271,7 @@ export function validateHostRunnerConfig(input) {
     tools: cleanTools,
     ...(envAllowlist ? { envAllowlist } : {}),
     ...(auditFile ? { auditFile } : { auditFile: null }),
+    godotBin,
     ...numeric,
   };
 }

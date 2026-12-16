@@ -81,8 +81,9 @@ Godot-проекта задавай `cwd` = каталог с `project.godot` и
 - `godot_export`: пресет должен существовать в `export_presets.cfg`, путь
   вывода — относительный, внутри проекта, каталог уже создан; на хосте должны
   быть установлены export templates.
-- Если Godot не найден, положи его в PATH демона или задай `GODOT_BIN` в
-  `envAllowlist` (`~/.aag-host-runner/tools.json`); проверить —
+- Если Godot не найден, укажи абсолютный путь к бинарнику в дашборде:
+  Host Runner → «Godot на хосте» → «Бинарник Godot (GODOT_BIN)» (или задай
+  `GODOT_BIN` в `envAllowlist` / `~/.aag-host-runner/tools.json`); проверить —
   `godot_version` или `host_preflight`.
 
 ## Правила

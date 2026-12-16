@@ -47,9 +47,11 @@ resolve_godot() {
     fi
   done
   # Manual zip installs (Godot_v4.6-stable_linux.x86_64) under ~/Programs or
-  # ~/Applications. Pick the highest version when several are present.
+  # ~/Applications, plus Godots (Flatpak) version downloads. Pick the highest
+  # version when several are present.
   latest=$(
     for p in \
+      "${HOME:-/nonexistent}"/.var/app/io.github.MakovWait.Godots/data/godot/app_userdata/Godots/versions/*/Godot_v*.x86_64 \
       "${HOME:-/nonexistent}"/Programs/Godot/Godot_v*.x86_64 \
       "${HOME:-/nonexistent}"/Programs/Godot_v*.x86_64 \
       "${HOME:-/nonexistent}"/Applications/Godot_v*.x86_64

@@ -175,11 +175,15 @@ systemctl --user restart aag-host-runner
 (каталог должен существовать). Для экспорта на хосте нужны установленные export
 templates; `check`/`import`/`run` требуют Godot 4.4+.
 
-Бинарник ищется так: `GODOT_BIN` (если добавлен в `envAllowlist`), затем
+Бинарник ищется так: `godotBin` из настроек Host Runner (дашборд → «Godot на
+хосте», абсолютный путь; демон передаёт его как `GODOT_BIN` инструментам
+`godot_*` и `host_preflight`), затем `GODOT_BIN` из окружения, затем
 `godot`/`godot4*` в PATH демона, `~/.local/bin`, `/snap/bin`, `/usr/local/bin`,
-`/usr/bin`, `/opt/godot*/godot`, `~/Programs/Godot/Godot_v*.x86_64` и
-`~/Applications/Godot_v*.x86_64` (из нескольких версий берётся старшая).
-`godot_*` восстанавливаются в живом whitelist так же, как `docker_*`.
+`/usr/bin`, `/opt/godot*/godot`, `~/Programs/Godot/Godot_v*.x86_64`,
+`~/Applications/Godot_v*.x86_64` и Flatpak Godots
+`~/.var/app/io.github.MakovWait.Godots/data/godot/app_userdata/Godots/versions/*/Godot_v*.x86_64`
+(из нескольких версий берётся старшая). `godot_*` восстанавливаются в живом
+whitelist так же, как `docker_*`.
 
 ```json
 {"tool":"godot_check","cwd":"/home/maxim/Projects/GodotGames/ferst-game","args":["res://scripts/player.gd"],"waitMs":0}

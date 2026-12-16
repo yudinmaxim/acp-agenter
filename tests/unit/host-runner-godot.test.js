@@ -9,9 +9,11 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { validateHostRunnerConfig } from "../../src/lib/hostRunner/config.js";
 
 const WRAPPER = fileURLToPath(new URL("../../host-runner/godot-cli.sh", import.meta.url));
 const TEMPLATE = fileURLToPath(new URL("../../host-runner/tools.json", import.meta.url));
+const DAEMON = fileURLToPath(new URL("../../host-runner/daemon.py", import.meta.url));
 const TOOLS_DIR = path.dirname(TEMPLATE);
 
 let root;
@@ -169,5 +171,67 @@ describe("host Godot tools", () => {
     const r = run(["version"], { env: { GODOT_BIN: path.join(root, "missing-godot") } });
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("GODOT_BIN");
+  });
+
+  it("auto-discovers a Flatpak Godots version when GODOT_BIN is empty", () => {
+    const home = path.join(root, "home");
+    const flatpakGodot = path.join(
+      home,
+      ".var/app/io.github.MakovWait.Godots/data/godot/app_userdata/Godots/versions/Godot_v4_8-stable_linux_x86_64/Godot_v4.8-stable_linux.x86_64"
+    );
+    fs.mkdirSync(path.dirname(flatpakGodot), { recursive: true });
+    fs.copyFileSync(fakeGodot, flatpakGodot);
+    fs.chmodSync(flatpakGodot, 0o755);
+
+    const r = run(["version"], { cwd: root, env: { GODOT_BIN: "", HOME: home } });
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toBe("4.5.stable.fake");
+    expect(recorded()).toEqual(["--version"]);
+  });
+});
+
+describe("host-runner Godot binary setting", () => {
+  const baseConfig = (extra = {}) => ({
+    allowedRoots: ["/home/maxim/Projects"],
+    tools: { godot_version: { argv: ["/bin/true"] } },
+    ...extra,
+  });
+
+  it("validates godotBin as an optional absolute path", () => {
+    const set = validateHostRunnerConfig(
+      baseConfig({ godotBin: "/home/maxim/.var/app/Godot/Godot_v4.8-stable_linux.x86_64" })
+    );
+    expect(set.godotBin).toBe("/home/maxim/.var/app/Godot/Godot_v4.8-stable_linux.x86_64");
+
+    expect(validateHostRunnerConfig(baseConfig()).godotBin).toBeNull();
+    expect(validateHostRunnerConfig(baseConfig({ godotBin: "" })).godotBin).toBeNull();
+    expect(() => validateHostRunnerConfig(baseConfig({ godotBin: "godot" }))).toThrow(/absolute path/);
+  });
+
+  it("parses godotBin in the daemon and injects GODOT_BIN for Godot tools", () => {
+    const script = `
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("aag_daemon", ${JSON.stringify(DAEMON)})
+daemon = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(daemon)
+base = {"allowedRoots": ["/home/maxim/Projects"], "tools": {"godot_version": {"argv": ["/bin/true"]}, "e2e_playwright": {"argv": ["/bin/true"]}}}
+cfg = daemon.parse_config({**base, "godotBin": "/opt/Godot/Godot_v4.8-stable_linux.x86_64"})
+assert cfg["godotBin"] == "/opt/Godot/Godot_v4.8-stable_linux.x86_64", cfg["godotBin"]
+godot_env = daemon.build_env(cfg, cfg["tools"]["godot_version"], "godot_version")
+assert godot_env["GODOT_BIN"] == "/opt/Godot/Godot_v4.8-stable_linux.x86_64", godot_env
+preflight_env = daemon.build_env(cfg, cfg["tools"]["godot_version"], "host_preflight")
+assert preflight_env["GODOT_BIN"] == "/opt/Godot/Godot_v4.8-stable_linux.x86_64", preflight_env
+other_env = daemon.build_env(cfg, cfg["tools"]["e2e_playwright"], "e2e_playwright")
+assert "GODOT_BIN" not in other_env, other_env
+assert daemon.parse_config(base)["godotBin"] is None
+try:
+    daemon.parse_config({**base, "godotBin": "godot"})
+except ValueError:
+    pass
+else:
+    raise SystemExit("relative godotBin accepted")
+`;
+    const r = spawnSync("python3", ["-c", script], { encoding: "utf8" });
+    expect(r.status, r.stderr).toBe(0);
   });
 });

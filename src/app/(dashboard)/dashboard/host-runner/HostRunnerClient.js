@@ -20,6 +20,7 @@ import { parseCommandLine, formatArgv } from "@/lib/hostRunner/argv";
 
 const EMPTY_CONFIG = {
   allowedRoots: ["/home/maxim/Projects"],
+  godotBin: "",
   envAllowlist: ["PATH", "HOME", "LANG", "LC_ALL", "TZ"],
   maxConcurrent: 1,
   maxPending: 50,
@@ -553,6 +554,29 @@ export default function HostRunnerClient() {
         <p className="text-xs text-text-muted">
           Один абсолютный путь на строку.
         </p>
+      </Card>
+
+      {/* ── Godot ───────────────────────────────────────────────────────── */}
+      <Card className="p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-medium text-text-main">
+            Godot на хосте
+          </h2>
+          <p className="text-sm text-text-muted">
+            Путь к исполняемому файлу Godot, который используют инструменты{" "}
+            <code className="text-text-main">godot_*</code>. Пусто — обёртка
+            ищет Godot сама (PATH, <code className="text-text-main">~/Programs/Godot</code>,{" "}
+            <code className="text-text-main">~/Applications</code>, Flatpak Godots).
+          </p>
+        </div>
+        <Input
+          label="Бинарник Godot (GODOT_BIN)"
+          value={config.godotBin || ""}
+          onChange={(e) => patch((prev) => ({ ...prev, godotBin: e.target.value }))}
+          placeholder="/home/maxim/.var/app/…/Godot_v4.8-stable_linux.x86_64"
+          hint="Абсолютный путь на хосте. Передаётся как GODOT_BIN инструментам godot_* и host_preflight; неверный путь явно виден в ошибке godot_version."
+          inputClassName="font-mono"
+        />
       </Card>
 
       {/* ── Commands ──────────────────────────────────────────────────────── */}

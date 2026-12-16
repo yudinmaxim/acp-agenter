@@ -87,6 +87,16 @@ def parse_config(data) -> dict:
         raise ValueError("config needs a non-empty allowedRoots array")
     roots = [os.path.realpath(os.path.expanduser(str(r))) for r in roots]
 
+    godot_bin = data.get("godotBin")
+    if godot_bin in (None, ""):
+        godot_bin = None
+    else:
+        if not isinstance(godot_bin, str) or "\0" in godot_bin or len(godot_bin) > 4096:
+            raise ValueError("godotBin must be an absolute path")
+        godot_bin = os.path.expanduser(godot_bin.strip())
+        if not os.path.isabs(godot_bin):
+            raise ValueError("godotBin must be an absolute path")
+
     # Unknown top-level keys are carried through: the dashboard round-trips the
     # whole file, and dropping fields an operator added by hand would silently
     # delete them on the next save.
@@ -94,6 +104,7 @@ def parse_config(data) -> dict:
         **data,
         "tools": tools,
         "allowedRoots": roots,
+        "godotBin": godot_bin,
         "envAllowlist": [str(k) for k in data.get("envAllowlist", DEFAULT_ENV_ALLOWLIST)],
         "maxOutputBytes": int(data.get("maxOutputBytes", 200_000)),
         "maxTailBytes": int(data.get("maxTailBytes", 16_000)),
@@ -602,8 +613,12 @@ def tail_bytes(chunks: list[bytes], limit: int) -> str:
     return data[-limit:].decode("utf-8", errors="replace") if limit > 0 else ""
 
 
-def build_env(config: dict, tool: dict) -> dict:
+def build_env(config: dict, tool: dict, tool_name: str | None = None) -> dict:
     env = {key: os.environ[key] for key in config["envAllowlist"] if key in os.environ}
+    if config.get("godotBin") and (
+        (tool_name or "").startswith("godot_") or tool_name == "host_preflight"
+    ):
+        env["GODOT_BIN"] = str(config["godotBin"])
     for key, value in (tool.get("env") or {}).items():
         env[str(key)] = str(value)
     return env
@@ -688,7 +703,7 @@ def run_job(claim: Path, holder: ConfigHolder, in_dir: Path, out_dir: Path) -> N
         return
 
     tool = {} if job.get("approved") else config["tools"][job["tool"]]
-    env = build_env(config, tool)
+    env = build_env(config, tool, job["tool"])
     log_path = out_dir / f"{job_id}.log"
     stdout_chunks: list[bytes] = []
     stderr_chunks: list[bytes] = []
