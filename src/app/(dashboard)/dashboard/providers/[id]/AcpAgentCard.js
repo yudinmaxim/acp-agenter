@@ -41,6 +41,8 @@ export default function AcpAgentCard({ providerId }) {
   const [agentSkills, setAgentSkills] = useState(null);
   const [skillFilter, setSkillFilter] = useState("");
   const [skillsSaving, setSkillsSaving] = useState(false);
+  const [expandedSkill, setExpandedSkill] = useState(null);
+  const [skillExplain, setSkillExplain] = useState({}); // key -> { loading, error, results }
   const [enabledModels, setEnabledModels] = useState(null);
   const [defaultModel, setDefaultModel] = useState(null);
   const [modelNames, setModelNames] = useState({});
@@ -117,6 +119,23 @@ export default function AcpAgentCard({ providerId }) {
     },
     [providerId, loadSkills],
   );
+
+  const explainSkill = useCallback(async (skill) => {
+    const key = skill.path || skill.name;
+    setSkillExplain((prev) => ({ ...prev, [key]: { loading: true, error: null, results: prev[key]?.results || [] } }));
+    try {
+      const params = new URLSearchParams({ name: skill.name || "", description: skill.description || "" });
+      const res = await fetch(`/api/acp-agents/${encodeURIComponent(providerId)}/skills/describe?${params.toString()}`, { cache: "no-store" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setSkillExplain((prev) => ({ ...prev, [key]: { loading: false, error: data?.error || `HTTP ${res.status}`, results: [] } }));
+        return;
+      }
+      setSkillExplain((prev) => ({ ...prev, [key]: { loading: false, error: null, results: Array.isArray(data?.results) ? data.results : [] } }));
+    } catch (e) {
+      setSkillExplain((prev) => ({ ...prev, [key]: { loading: false, error: e.message || "Lookup failed", results: [] } }));
+    }
+  }, [providerId]);
 
   const sync = useCallback(async () => {
     setSyncing(true);
@@ -489,9 +508,14 @@ export default function AcpAgentCard({ providerId }) {
                   />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className={`text-xs font-medium truncate ${skill.enabled ? "text-text-main" : "text-text-muted line-through"}`}>
+                      <button
+                        type="button"
+                        onClick={() => setExpandedSkill((cur) => (cur === (skill.path || skill.name) ? null : (skill.path || skill.name)))}
+                        className={`text-left text-xs font-medium truncate ${skill.enabled ? "text-text-main" : "text-text-muted line-through"} hover:underline`}
+                        title="Click to show description"
+                      >
                         {skill.name}
-                      </span>
+                      </button>
                       <Badge variant={skill.source === "system" ? "default" : skill.source === "plugin" ? "info" : "success"} size="sm">
                         {skill.source}
                       </Badge>
@@ -499,8 +523,61 @@ export default function AcpAgentCard({ providerId }) {
                         <span className="text-xs text-text-muted">via {skill.disabledBy}</span>
                       )}
                     </div>
-                    {skill.description && (
-                      <p className="text-xs text-text-muted line-clamp-2">{skill.description}</p>
+                    {skill.description ? (
+                      <p className={`text-xs text-text-muted ${expandedSkill === (skill.path || skill.name) ? "whitespace-pre-wrap" : "line-clamp-2"}`}>
+                        {skill.description}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-text-muted italic">No description in SKILL.md frontmatter.</p>
+                    )}
+                    {expandedSkill === (skill.path || skill.name) && (
+                      <div className="mt-1 flex flex-col gap-1.5 text-[11px] text-text-muted">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {skill.path && <code className="font-mono break-all">{skill.path}</code>}
+                          <button
+                            type="button"
+                            onClick={() => explainSkill(skill)}
+                            disabled={Boolean(skillExplain[skill.path || skill.name]?.loading)}
+                            className="underline hover:text-text-main disabled:opacity-50"
+                          >
+                            {skillExplain[skill.path || skill.name]?.loading ? "Searching…" : "Explain (web lookup)"}
+                          </button>
+                          <a
+                            href={`https://www.google.com/search?q=${encodeURIComponent(skill.name + " agent skill")}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline hover:text-text-main"
+                          >
+                            Google
+                          </a>
+                          <a
+                            href={`https://ya.ru/search/?text=${encodeURIComponent(skill.name + " agent skill")}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline hover:text-text-main"
+                          >
+                            Yandex
+                          </a>
+                        </div>
+                        {skillExplain[skill.path || skill.name]?.error && (
+                          <p className="text-red-500">{skillExplain[skill.path || skill.name].error}</p>
+                        )}
+                        {(skillExplain[skill.path || skill.name]?.results || []).length > 0 && (
+                          <div className="flex flex-col gap-1 rounded border border-border/60 bg-bg-subtle/40 p-2">
+                            {skillExplain[skill.path || skill.name].results.map((r, i) => (
+                              <div key={`${r.url}-${i}`} className="min-w-0">
+                                <a href={r.url} target="_blank" rel="noreferrer" className="block truncate underline hover:text-text-main">
+                                  {r.title || r.url}
+                                </a>
+                                {r.snippet && <p className="line-clamp-2">{r.snippet}</p>}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {skillExplain[skill.path || skill.name] && !skillExplain[skill.path || skill.name].loading && !skillExplain[skill.path || skill.name].error && (skillExplain[skill.path || skill.name].results || []).length === 0 && (
+                          <p>No web results parsed. Use Google/Yandex links.</p>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
