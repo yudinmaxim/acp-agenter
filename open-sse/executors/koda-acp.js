@@ -56,6 +56,17 @@ export class KodaAcpExecutor extends AcpAgentExecutor {
         fs: { readTextFile: true, writeTextFile: true },
         terminal: true,
       },
+      // Koda publishes no `configOptions` and rejects `configId: "model"` with
+      // -32602; effort is a first-class RPC taking { sessionId, effort }. The
+      // catalog folds the per-model `reasoning.supportedEfforts` into a
+      // `thought_level` option, and this maps that dashboard knob onto the call
+      // koda actually implements.
+      configOptionMethods: {
+        reasoning_effort: {
+          method: "session/set_reasoning_effort",
+          params: ({ sessionId, value }) => ({ sessionId, effort: value }),
+        },
+      },
     });
   }
 }

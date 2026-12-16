@@ -1018,7 +1018,7 @@ export class AcpAgentExecutor extends BaseExecutor {
         };
 
         /**
-         * Send the next queued `session/set_config_option`, if any.
+         * Send the next queued config pin, if any.
          *
          * These are the operator's dashboard choices (access mode, collaboration
          * mode, reasoning level) plus the model this request resolved to. A
@@ -1026,12 +1026,30 @@ export class AcpAgentExecutor extends BaseExecutor {
          * default stands and the prompt still goes out. The model pin is the
          * exception — a rejected pin fails the turn in the error handler, since
          * the agent's default may route straight back into acp-agenter.
+         *
+         * Most agents take every knob through `session/set_config_option`, but
+         * some expose a dedicated RPC instead: koda publishes effort per model
+         * and only accepts `session/set_reasoning_effort`. `configOptionMethods`
+         * lets a spec map a dashboard configId onto that RPC, so the dashboard
+         * keeps one uniform knob while the wire call stays whatever the agent
+         * implements.
          */
         const sendNextConfigOption = () => {
           const next = pendingConfigSets.shift();
           if (!next) return;
-          // The id is registered inside sendRpc, before the write reaches the
-          // agent, so a rejection is matched to this option either way.
+          const override = this.acp.configOptionMethods?.[next.configId];
+          // The id is registered before the write reaches the agent, so a
+          // rejection is matched to this option either way. `set_config_option`
+          // is registered inside sendRpc; an overridden RPC registers here.
+          if (override) {
+            const sent = sendRpc(
+              override.method,
+              override.params({ sessionId, value: next.value }),
+              (id) => configSetIds.set(id, { configId: next.configId, value: next.value })
+            );
+            if (sent === null) return; // stdin already closed
+            return;
+          }
           if (sendRpc("session/set_config_option", {
             sessionId,
             configId: next.configId,

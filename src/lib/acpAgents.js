@@ -95,7 +95,7 @@ export async function saveAcpAgentSettings(providerId, patch) {
  * agent invent a key here would let a remote catalog pick what the router
  * pins on every session.
  */
-export const ALLOWED_DEFAULT_OPTIONS = ["mode", "collaboration_mode", "thought_level", "reasoning_effort"];
+export const ALLOWED_DEFAULT_OPTIONS = ["mode", "collaboration_mode", "thought_level", "reasoning_effort", "effort"];
 
 export function sanitizeDefaults(defaults) {
   const out = {};

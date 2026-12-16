@@ -20,7 +20,7 @@ import { Card, Badge, Button, Toggle } from "@/shared/components";
 import { getProviderAlias } from "@/shared/constants/providers";
 import AcpStatusBadge from "../components/AcpStatusBadge";
 
-const OPTIONS_TO_SHOW = ["mode", "collaboration_mode", "thought_level"];
+const OPTIONS_TO_SHOW = ["mode", "collaboration_mode", "thought_level", "reasoning_effort", "effort"];
 
 const OPTION_LABELS = {
   mode: "Access Mode",
@@ -387,7 +387,7 @@ export default function AcpAgentCard({ providerId }) {
           )}
 
           {isCodex && (
-            <div className="mt-2">
+            <div className="mt-2 flex flex-col gap-3">
               <Toggle
                 label="Include skills catalog in model context"
                 description="skills.include_instructions — off hides the whole list from the model (skills stay invocable by name)."
@@ -395,6 +395,26 @@ export default function AcpAgentCard({ providerId }) {
                 disabled={skillsSaving}
                 onChange={(value) => saveSkill({ setting: { key: "include_instructions", value } })}
               />
+              <div>
+                <label className="text-sm font-medium text-text-main">Reasoning Level</label>
+                <select
+                  value={agentSkills.settings?.modelReasoningEffort || ""}
+                  onChange={(e) => saveSkill({ setting: { key: "model_reasoning_effort", value: e.target.value || null } })}
+                  disabled={skillsSaving}
+                  className="mt-1 w-full py-2 px-3 text-sm text-text-main bg-white dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-md focus:ring-1 focus:ring-primary/30 focus:border-primary/50 transition-all disabled:opacity-50"
+                >
+                  <option value="">Default (not set)</option>
+                  <option value="none">none</option>
+                  <option value="minimal">minimal</option>
+                  <option value="low">low</option>
+                  <option value="medium">medium</option>
+                  <option value="high">high</option>
+                  <option value="xhigh">xhigh</option>
+                </select>
+                <p className="mt-1 text-xs text-text-muted">
+                  <code className="font-mono">model_reasoning_effort</code> in <code className="font-mono">~/.codex/config.toml</code>. Applies to new Codex sessions.
+                </p>
+              </div>
             </div>
           )}
 

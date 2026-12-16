@@ -90,6 +90,45 @@ function normalizeOption(opt) {
 }
 
 /**
+ * Reasoning option folded out of `models.availableModels[].reasoning`.
+ *
+ * Koda publishes no `configOptions` at all (verified against 1.1.2) — the
+ * effort levels live per model instead, and it switches them with
+ * `session/set_reasoning_effort` rather than `session/set_config_option`. Without
+ * this, an agent whose only reasoning knob is per-model looks like one that has
+ * no reasoning knob, and the dashboard cannot pin effort at all.
+ *
+ * Effort is intersected across models: the option has to be settable on every
+ * model the operator may pick, or the pin fails at call time.
+ */
+function reasoningFromModels(result) {
+  const models = result?.models?.availableModels || result?.availableModels;
+  if (!Array.isArray(models) || !models.length) return null;
+
+  const perModel = models
+    .map((m) => (Array.isArray(m?.reasoning?.supportedEfforts) ? m.reasoning.supportedEfforts.map(String) : null))
+    .filter(Boolean);
+  if (!perModel.length) return null;
+
+  const shared = perModel.reduce((acc, list) => acc.filter((e) => list.includes(e)));
+  if (!shared.length) return null;
+
+  const currentEfforts = models
+    .map((m) => (typeof m?.reasoning?.currentEffort === "string" ? m.reasoning.currentEffort : null))
+    .filter(Boolean);
+  const currentValue = currentEfforts.find((e) => shared.includes(e)) ?? null;
+
+  return {
+    id: "reasoning_effort",
+    category: "thought_level",
+    name: "Reasoning Level",
+    description: "Thinking effort spent per turn. Higher costs more tokens.",
+    currentValue,
+    options: shared.map((value) => ({ value, name: value, description: null })),
+  };
+}
+
+/**
  * Spawn the agent, complete `initialize` + `session/new`, and read back what it
  * offers. Mirrors what the executor does on a real request, minus the prompt.
  *
@@ -169,6 +208,12 @@ export function probeAcpCatalog(bin, spec, extraEnv = {}, timeoutMs = PROBE_TIME
           }
           const result = msg.result || {};
           const options = (result.configOptions || []).map(normalizeOption).filter((o) => o.options.length);
+          // An agent that already advertises reasoning over configOptions does
+          // not need the per-model fallback below.
+          if (!options.some((o) => o.category === "thought_level" || o.id === "reasoning_effort")) {
+            const fromModels = reasoningFromModels(result);
+            if (fromModels) options.push(fromModels);
+          }
           // Screen out ids that route back into this gateway — users do
           // configure their CLIs that way (omp's `nine-router/...` entries),
           // and publishing them would loop agent → router → agent.

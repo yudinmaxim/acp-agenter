@@ -202,6 +202,7 @@ export async function listCodexSkills() {
       includeInstructions: config?.skills?.include_instructions !== false,
       maxContextTokens: config?.skills?.max_context_tokens ?? null,
       bundledEnabled,
+      modelReasoningEffort: config?.model_reasoning_effort ?? null,
     },
   };
 }
@@ -240,7 +241,26 @@ export async function setCodexPluginEnabled(id, enabled) {
 /** Global knobs worth surfacing next to the list. */
 export async function setCodexSkillsSetting(key, value) {
   const config = await readConfig();
+
+  // `model_reasoning_effort` is a top-level Codex key, not a skills one, so it
+  // is handled before the skills table is touched.
+  if (key === "model_reasoning_effort") {
+    const allowed = new Set(["none", "minimal", "low", "medium", "high", "xhigh"]);
+    if (value === null || value === "") {
+      delete config.model_reasoning_effort;
+      await writeConfig(config);
+      return { key, value: null };
+    }
+    if (typeof value !== "string" || !allowed.has(value)) {
+      throw new Error("model_reasoning_effort must be one of: none, minimal, low, medium, high, xhigh");
+    }
+    config.model_reasoning_effort = value;
+    await writeConfig(config);
+    return { key, value };
+  }
+
   if (!config.skills || typeof config.skills !== "object") config.skills = {};
+
   if (key === "include_instructions") {
     if (typeof value !== "boolean") throw new Error("include_instructions must be a boolean");
     config.skills.include_instructions = value;
