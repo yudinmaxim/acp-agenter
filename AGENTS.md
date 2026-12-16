@@ -41,6 +41,10 @@ the whitelist with a shell command.
 - `next.config.mjs` keeps a custom `webpack()` hook (fs/path browser fallbacks +
   watcher ignores). It is not the cause of slow builds — removing it measured
   within noise (~65–70 s either way).
+- `GODOT_MCP_ENABLED=0` skips the pinned Go build of `godot-mcp` in the image
+  (use it when GitHub or the Go module proxy is unreachable). The Godot MCP is
+  then simply absent and `godotMcpTarget()` resolves nothing — sessions work
+  unchanged.
 - If `__NEXT_PRIVATE_STANDALONE_CONFIG` is exported in the shell environment,
   unset it before building (`env -u __NEXT_PRIVATE_STANDALONE_CONFIG npm run
   build`). It pins `outputFileTracingRoot` to a stale path (e.g. `/app`), which

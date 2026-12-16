@@ -52,6 +52,43 @@ ENV NEXT_TELEMETRY_DISABLED=1 \
     NEXT_SKIP_BUILD_CHECKS=${NEXT_SKIP_BUILD_CHECKS}
 RUN npm run build
 
+# godot-mcp: upstream publishes no releases (no tags, no binaries), so the MCP
+# server is built from a pinned commit instead of being downloaded. CGO is off,
+# making the result a static binary that runs on both alpine and glibc runners;
+# the build stage itself is discarded. Bump GODOT_MCP_COMMIT deliberately —
+# the MCP shape the agents receive changes with it. GODOT_MCP_ENABLED=0 keeps
+# image builds working where GitHub or the Go module proxy is unreachable; the
+# dashboard toggle then simply finds no binary and sessions stay unaffected.
+FROM golang:1.27-alpine AS godot-mcp
+ARG ALPINE_MIRROR
+ARG GODOT_MCP_ENABLED=1
+ARG GODOT_MCP_COMMIT=ff65bf18f128dbf471336b9710b9ddfe468ca7ce
+# Deployments behind a mirror can point this at goproxy.cn or an internal proxy.
+ARG GOPROXY=https://proxy.golang.org,direct
+RUN if [ "${GODOT_MCP_ENABLED}" = "0" ]; then \
+      echo "godot-mcp: disabled (GODOT_MCP_ENABLED=0)"; exit 0; \
+    fi; \
+    if [ "$ALPINE_MIRROR" != "dl-cdn.alpinelinux.org" ]; then \
+      sed -i "s|dl-cdn.alpinelinux.org|${ALPINE_MIRROR}|g" /etc/apk/repositories; \
+    fi && apk add --no-cache git ca-certificates
+WORKDIR /src
+ENV CGO_ENABLED=0 \
+    GOPROXY=${GOPROXY}
+# Fetching the exact commit keeps the image reproducible even if main moves;
+# --depth 1 avoids cloning the whole history for a single build. The enabled
+# check is repeated here because every RUN is a separate shell.
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    if [ "${GODOT_MCP_ENABLED}" = "0" ]; then \
+      mkdir -p /out && echo "godot-mcp: skipped"; exit 0; \
+    fi; \
+    git init -q && \
+    git remote add origin https://github.com/OREBRON/godot-mcp && \
+    git fetch -q --depth 1 origin "${GODOT_MCP_COMMIT}" && \
+    git checkout -q FETCH_HEAD && \
+    test "$(git rev-parse HEAD)" = "${GODOT_MCP_COMMIT}" && \
+    go build -trimpath -ldflags="-s -w" -o /out/godot-mcp ./cmd/godot-mcp
+
 FROM ${NODE_IMAGE} AS runner
 ARG ALPINE_MIRROR
 ARG DEBIAN_MIRROR
@@ -156,6 +193,18 @@ RUN set -eu; \
     [ -n "$bin" ] || { echo "sqlang: binary missing from tarball" >&2; exit 1; }; \
     install -m 755 "$bin" /usr/local/bin/sqlang; \
     rm -rf /tmp/sqlang /tmp/sqlang.tar.gz
+
+# Godot MCP server built in the stage above (the directory is empty when
+# GODOT_MCP_ENABLED=0). On PATH, so godotMcpTarget() resolves it with no
+# host-side install; the dashboard toggle still applies. The Godot project
+# itself needs addons/godot_mcp for the scene/node tools (project/game/
+# script_check work without it).
+COPY --from=godot-mcp /out /tmp/godot-mcp-out
+RUN if [ -x /tmp/godot-mcp-out/godot-mcp ]; then \
+      install -m 755 /tmp/godot-mcp-out/godot-mcp /usr/local/bin/godot-mcp; \
+    else \
+      echo "godot-mcp: not built, Godot MCP stays disabled"; \
+    fi && rm -rf /tmp/godot-mcp-out
 
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next/static ./.next/static
