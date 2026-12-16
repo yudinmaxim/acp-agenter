@@ -24,7 +24,8 @@ import { createShadowTranscript } from "./transcript.js";
 import { getAcpDialogueById, getAcpDialogues, upsertAcpDialogue, deleteAcpDialogue } from "../../src/lib/db/repos/acpDialoguesRepo.js";
 import { trackPendingRequest, saveRequestUsage } from "../../src/lib/usageDb.js";
 import { makeKv } from "../../src/lib/db/helpers/kvStore.js";
-import { agentSkillReceipt, applyAgentSkill, estimateTokens } from "../executors/lib/acpCommon.js";
+import { applyAgentSkills, agentSkillReceipt, estimateTokens } from "../executors/lib/acpCommon.js";
+import { DEFAULT_SKILL_IDS } from "../../src/shared/constants/skills.js";
 import { ACP_PROMPT_STALL_TIMEOUT_MS, ACP_TOOL_USE_NOTES } from "../config/runtimeConfig.js";
 import { redactSecrets } from "../../src/lib/secretRedaction.js";
 import { addTurnMemory, digestMemory } from "../../src/lib/db/repos/projectMemoryRepo.js";
@@ -266,7 +267,7 @@ async function setChildExecutionMode(child, mode) {
  * @param {(level: string, msg: string) => void} [deps.log] server-side logging (must go to stderr)
  * @param {object} [deps.clientInfo]            name/version echoed into initialize
  */
-export function createAcpServer({ write, openChild, modelCatalog, modelOptions, extraOptions: extraOptionsBuilder, resolveSkill, log = () => {}, clientInfo = {} }) {
+export function createAcpServer({ write, openChild, modelCatalog, modelOptions, extraOptions: extraOptionsBuilder, resolveSkill, defaultSkillIds = DEFAULT_SKILL_IDS, log = () => {}, clientInfo = {} }) {
   // zedSessionId → { provider, currentModel, childSessionId, child, transcript, cwd }
   const dialogues = new Map();
   const childRequests = new Map();
@@ -698,17 +699,35 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     }
 
     let selectedSkill = null;
-    let skillKey = null;
-    let shouldInjectSkill = false;
     if (dialogue.skillId && dialogue.skillId !== "none") {
       selectedSkill = resolveSkill ? await resolveSkill(dialogue.skillId) : null;
       if (!selectedSkill) return fail(id, INVALID_PARAMS, `selected AcpAgenter skill is unavailable: ${dialogue.skillId}`);
-      skillKey = `${dialogue.provider}:${childSessionId}:${selectedSkill.id}`;
-      shouldInjectSkill = !(dialogue.appliedSkills || []).includes(skillKey);
-      if (shouldInjectSkill) {
-        effectivePrompt = [{ type: "text", text: applyAgentSkill("", selectedSkill) }, ...effectivePrompt];
-        dialogue.appliedSkills = [...(dialogue.appliedSkills || []), skillKey];
-      }
+    }
+    // ACP config options allow one explicit skill, so baseline skills from
+    // defaultSkillIds (host-console) are injected alongside it. Both are
+    // tracked per child session in appliedSkills to keep the prompt stable.
+    const skillCandidates = [];
+    for (const skillId of defaultSkillIds || []) {
+      if (!skillId || skillId === "none" || skillId === selectedSkill?.id) continue;
+      const skill = resolveSkill ? await resolveSkill(skillId) : null;
+      if (skill && !skillCandidates.some((entry) => entry.id === skill.id)) skillCandidates.push(skill);
+    }
+    if (selectedSkill && !skillCandidates.some((entry) => entry.id === selectedSkill.id)) {
+      skillCandidates.push(selectedSkill);
+    }
+    const appliedSkills = new Set(dialogue.appliedSkills || []);
+    const pendingSkills = [];
+    for (const skill of skillCandidates) {
+      const key = `${dialogue.provider}:${childSessionId}:${skill.id}`;
+      if (appliedSkills.has(key)) continue;
+      appliedSkills.add(key);
+      pendingSkills.push(skill);
+      dialogue.appliedSkills = [...(dialogue.appliedSkills || []), key];
+    }
+    let pendingSkillReceipt = "";
+    if (pendingSkills.length) {
+      effectivePrompt = [{ type: "text", text: applyAgentSkills("", pendingSkills) }, ...effectivePrompt];
+      pendingSkillReceipt = pendingSkills.map((skill) => agentSkillReceipt(skill)).join("");
     }
 
     if (!dialogue.executionModeNative) {
@@ -818,11 +837,11 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
                 log("warn", `empty or unsupported agent_message_chunk provider=${dialogue.provider} contentType=${Array.isArray(update.content) ? "array" : typeof update.content}`);
               }
               if (chunkText) {
-              const receipt = shouldInjectSkill ? agentSkillReceipt(selectedSkill) : "";
+              const receipt = pendingSkillReceipt;
+              pendingSkillReceipt = "";
               const text = `${receipt}${chunkText}`;
               visibleUpdate = { ...update, content: { type: "text", text } };
               assistantText += text;
-              shouldInjectSkill = false;
               }
             }
             const output = update._meta?.terminal_output_delta;

@@ -449,4 +449,5 @@ export {
   updateSkillState,
   resolveEnabledAgentSkill,
   resolveEnabledAgentSkillById,
+  resolveDefaultAgentSkills,
 } from "@/lib/agentSkills";

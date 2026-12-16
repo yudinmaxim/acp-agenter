@@ -62,8 +62,8 @@ import { createAcpClientCore, spawnAcpChild } from "./acpClientCore.js";
 import { ensureAcpAdapter } from "./acpAdapter.js";
 import { acpSessionKey, acquireAcpSession, peekAcpSession, findAcpSession, putAcpSession, markAcpSessionDead } from "./acpSessionPool.js";
 import { resolveConversationKey } from "../../utils/sessionManager.js";
-import { resolveWorkspaceCwd, buildPromptText, extractMessages, extractImageUrls, estimateTokens, agentSpawnCommand, applyAgentSkill, agentSkillReceipt } from "./acpCommon.js";
-import { resolveEnabledAgentSkill } from "@/lib/agentSkills";
+import { resolveWorkspaceCwd, buildPromptText, extractMessages, extractImageUrls, estimateTokens, agentSpawnCommand, applyAgentSkills, agentSkillReceipts } from "./acpCommon.js";
+import { resolveEnabledAgentSkill, resolveDefaultAgentSkills } from "@/lib/agentSkills";
 import { stripHistoryForContext } from "../../services/capacityAdapter.js";
 import { getCapabilitiesForModel } from "../../providers/capabilities.js";
 import {
@@ -572,9 +572,13 @@ export class AcpAgentExecutor extends BaseExecutor {
     // knows which fields each tool expects (e.g. `read` needs `filePath`).
     const clientTools = Array.isArray(b.tools) ? b.tools.filter(Boolean) : [];
     const basePromptText = buildPromptText(messages, clientTools);
-    const agentSkill = await resolveEnabledAgentSkill(messages);
-    const promptText = applyAgentSkill(basePromptText, agentSkill);
-    if (agentSkill) log?.info?.(tag, `loaded enabled skill: ${agentSkill.id} (${agentSkill.name})`);
+    const matchedSkill = await resolveEnabledAgentSkill(messages);
+    const skills = [];
+    for (const skill of [...(await resolveDefaultAgentSkills()), matchedSkill]) {
+      if (skill && !skills.some((entry) => entry.id === skill.id)) skills.push(skill);
+    }
+    const promptText = applyAgentSkills(basePromptText, skills);
+    if (skills.length) log?.info?.(tag, `loaded enabled skills: ${skills.map((skill) => skill.id).join(", ")}`);
     const workspaceCwd = resolveWorkspaceCwd(b);
     const { env, proxyTrace, bin } = await resolveSpawnPlan({
       acp: this.acp,
@@ -774,7 +778,7 @@ export class AcpAgentExecutor extends BaseExecutor {
         let totalText = "";
         let finished = false;
         let skillReceiptEmitted = false;
-        const skillReceipt = agentSkillReceipt(agentSkill);
+        const skillReceipt = agentSkillReceipts(skills);
 
         const sendRpc = (method, params, beforeSend = null) =>
           core.sendRpc(

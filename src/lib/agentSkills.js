@@ -9,6 +9,7 @@ import {
   getSkillBundle,
   getSkillSourceUrl,
   matchesSkillActivation,
+  DEFAULT_SKILL_IDS,
 } from "@/shared/constants/skills";
 import { BUNDLE_ARCHIVE_LIMITS, extractBundleSkills, isSafeSkillFilePath } from "@/lib/skillBundleArchive";
 
@@ -245,4 +246,14 @@ export async function resolveEnabledAgentSkillById(id, { readFile = fs.readFile 
   } catch {
     return null;
   }
+}
+
+/** Resolve the always-on baseline skills that accompany every prompt. */
+export async function resolveDefaultAgentSkills({ readFile = fs.readFile } = {}) {
+  const skills = [];
+  for (const id of DEFAULT_SKILL_IDS) {
+    const skill = await resolveEnabledAgentSkillById(id, { readFile });
+    if (skill && !skills.some((entry) => entry.id === skill.id)) skills.push(skill);
+  }
+  return skills;
 }

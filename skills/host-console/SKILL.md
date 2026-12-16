@@ -5,6 +5,9 @@ description: Use when a task needs a command on the host — Docker, Compose, Go
 
 # Консоль хоста через hostrunner
 
+`host-console` — скилл по умолчанию: он подключается к каждому запросу
+ACP-агента вместе с выбранным скиллом, отдельно выбирать его не нужно.
+
 Контейнер AcpAgenter живёт в сетевом namespace gluetun: у него **нет**
 `docker.sock` и `docker`/`docker-compose` CLI. Все команды хоста идут только
 через инструменты hostrunner (`hostrunner_run` → `hostrunner_status` /

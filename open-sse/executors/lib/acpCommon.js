@@ -18,6 +18,12 @@ export function agentSkillReceipt(skill) {
   return skill ? `Using skill: ${skill.id}${skill.name ? ` (${skill.name})` : ""}.\n\n` : "";
 }
 
+/** Receipts for every skill applied to one turn, in application order. */
+export function agentSkillReceipts(skills) {
+  const list = (Array.isArray(skills) ? skills : [skills]).filter(Boolean);
+  return list.map(agentSkillReceipt).join("");
+}
+
 /** Put selected skill instructions before the user's request and require a visible receipt. */
 export function applyAgentSkill(promptText, skill) {
   if (!skill) return promptText;
@@ -32,6 +38,13 @@ export function applyAgentSkill(promptText, skill) {
     "",
     promptText,
   ].join("\n\n");
+}
+
+/** Apply one or more skills; the first skill in the list wraps the prompt outermost. */
+export function applyAgentSkills(promptText, skills) {
+  const list = (Array.isArray(skills) ? skills : [skills]).filter(Boolean);
+  if (!list.length) return promptText;
+  return list.reduceRight((text, skill) => applyAgentSkill(text, skill), promptText);
 }
 
 // ─── ACP JSON-RPC ───────────────────────────────────────────────────────────

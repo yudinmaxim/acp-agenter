@@ -6,6 +6,12 @@ const RAW_BASE = `https://raw.githubusercontent.com/${REPO}/refs/heads/${BRANCH}
 
 export const SKILLS_REPO_URL = `https://github.com/${REPO}`;
 
+// Skills applied as a baseline on every ACP turn, in addition to any skill
+// selected explicitly or auto-activated for the request. ACP config options
+// expose only one explicit skill, so host-console stays always-on to keep
+// hostrunner/Docker/Godot instructions available alongside a task skill.
+export const DEFAULT_SKILL_IDS = ["host-console"];
+
 export const SKILLS = [
   {
     id: "aae",
@@ -37,7 +43,7 @@ export const SKILLS = [
   {
     id: "host-console",
     name: "Консоль хоста (hostrunner, Docker, E2E)",
-    description: "Объясняет, как выполнять команды на хосте из контейнера через hostrunner: Docker/Compose, read-only exec, тесты, а также подъём и проверку изолированного E2E-стека science-to-regions.",
+    description: "Скилл по умолчанию: всегда подключается к агенту вместе с выбранным скиллом. Объясняет, как выполнять команды на хосте из контейнера через hostrunner: Docker/Compose, read-only exec, тесты, Godot CLI, а также подъём и проверку изолированного E2E-стека science-to-regions.",
     aliases: [
       "хост", "команда на хосте", "команды на хосте", "host console", "hostrunner",
       "docker", "докер", "e2e stack", "e2e-stack", "поднять e2e",
