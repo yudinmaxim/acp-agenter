@@ -206,6 +206,12 @@ export const TABLES = {
       revision: "INTEGER DEFAULT 0",
       validFrom: "TEXT",
       validTo: "TEXT",
+      // Semantic search (phase C2): the float32 vector of title+content, the
+      // model that produced it (a model change invalidates it) and when it was
+      // written. Additive columns, picked up by the auto-sync above.
+      embedding: "BLOB",
+      embeddingModel: "TEXT",
+      embeddedAt: "TEXT",
       createdAt: "TEXT NOT NULL",
       updatedAt: "TEXT NOT NULL",
     },

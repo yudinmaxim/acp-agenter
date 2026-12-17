@@ -78,6 +78,38 @@ export default function MemoryClient() {
   const [notice, setNotice] = useState("");
   const [rowBusy, setRowBusy] = useState({});
   const requestSeq = useRef(0);
+  const [embeddingModel, setEmbeddingModel] = useState("");
+  const [embeddingStatus, setEmbeddingStatus] = useState(null);
+  const [embeddingBusy, setEmbeddingBusy] = useState(false);
+  const [embeddingRefresh, setEmbeddingRefresh] = useState(0);
+
+  // Semantic-search card: the saved model comes from settings, the counters
+  // from the embed route for the selected project. Advisory only — a failed
+  // request leaves the card as it was.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const statusUrl = project
+          ? `/api/project-memory/embed?project=${encodeURIComponent(project)}`
+          : "/api/project-memory/embed";
+        const [settingsRes, statusRes] = await Promise.all([
+          fetch("/api/settings", { cache: "no-store" }),
+          fetch(statusUrl, { cache: "no-store" }),
+        ]);
+        const settings = settingsRes.ok ? await settingsRes.json() : null;
+        const status = statusRes.ok ? await statusRes.json() : null;
+        if (cancelled) return;
+        if (settings) setEmbeddingModel(settings.memoryEmbeddingModel || "");
+        if (status) setEmbeddingStatus(status);
+      } catch {
+        /* the card is advisory */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [project, embeddingRefresh]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query.trim()), 300);
@@ -273,6 +305,44 @@ export default function MemoryClient() {
     { value: CUSTOM_PROJECT, label: "Custom path…" },
   ];
 
+  const saveEmbeddingModel = async () => {
+    setEmbeddingBusy(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ memoryEmbeddingModel: embeddingModel.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      setNotice("Embedding model saved");
+      setEmbeddingRefresh((v) => v + 1);
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally {
+      setEmbeddingBusy(false);
+    }
+  };
+
+  const reindexEmbeddings = async () => {
+    setEmbeddingBusy(true);
+    try {
+      const res = await fetch("/api/project-memory/embed", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(project ? { project } : {}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      setNotice(`Embedded ${data.embedded}/${data.scanned} (failed: ${data.failed})`);
+      setEmbeddingRefresh((v) => v + 1);
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally {
+      setEmbeddingBusy(false);
+    }
+  };
+
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
       <div>
@@ -331,6 +401,45 @@ export default function MemoryClient() {
             />
           </div>
         </div>
+      </Card>
+
+      <Card
+        title="Semantic search"
+        subtitle="Embedding-модель для vector-поиска по памяти. Пусто — работает только FTS."
+      >
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-[280px] flex-1">
+            <Input
+              label="Embedding model (provider/model)"
+              value={embeddingModel}
+              onChange={(e) => setEmbeddingModel(e?.target?.value ?? e)}
+              placeholder="openai/text-embedding-3-small"
+            />
+          </div>
+          <Button onClick={saveEmbeddingModel} loading={embeddingBusy}>
+            Save
+          </Button>
+          <Button
+            variant="secondary"
+            size="md"
+            icon="sync"
+            onClick={reindexEmbeddings}
+            disabled={embeddingBusy || !embeddingModel}
+          >
+            Reindex
+          </Button>
+          {embeddingStatus && (
+            <p className="pb-2 text-xs text-text-muted">
+              Indexed: {embeddingStatus.current}/{embeddingStatus.total}
+              {embeddingStatus.model ? ` · ${embeddingStatus.model}` : " · model not set"}
+            </p>
+          )}
+        </div>
+        <p className="mt-2 text-xs text-text-muted">
+          Например <code className="font-mono">openai/text-embedding-3-small</code> или{" "}
+          <code className="font-mono">gemini/gemini-embedding-001</code>. Новая память
+          индексируется в фоне; если провайдер недоступен, поиск падает обратно на FTS.
+        </p>
       </Card>
 
       {error && (

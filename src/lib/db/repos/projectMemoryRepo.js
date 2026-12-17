@@ -14,9 +14,14 @@ import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 import { redactSecrets } from "../../secretRedaction.js";
 import { isLowValuePrompt, isLowValueTurnRow } from "../../memory/turnFilter.js";
+import { floatsToBlob, mergeHybridResults, rankBySimilarity } from "../../memory/embeddingMath.js";
 
 const SCOPES = new Set(["project", "thread"]);
 const FTS_MIN_TOKEN = 3;
+// Brute-force cosine reads every stored vector of the project; cap the
+// candidates at the most recent rows so a huge project cannot turn one search
+// into a full-table scan of blobs.
+const VECTOR_CANDIDATE_LIMIT = 2000;
 
 let ftsAvailable = null; // null = unchecked, true/false after first probe
 
@@ -40,6 +45,33 @@ function rowToMemory(row) {
 
 function now() {
   return new Date().toISOString();
+}
+
+/**
+ * The embeddings module is imported lazily: it reaches the provider/auth
+ * stack, and a test or a deployment without a configured model must not pay
+ * for loading it.
+ */
+async function embeddingsModule() {
+  try {
+    return await import("../../memory/embeddings.js");
+  } catch {
+    return null;
+  }
+}
+
+/** Embed one row in the background. Failures leave it lexically searchable. */
+async function embedMemoryRow(id, text) {
+  const mod = await embeddingsModule();
+  const model = await mod?.getEmbeddingModelSetting();
+  if (!model) return;
+  const vector = (await mod.embedTexts([text]))?.[0];
+  if (!vector) return;
+  const db = await getAdapter();
+  db.run(
+    "UPDATE projectMemory SET embedding = ?, embeddingModel = ?, embeddedAt = ? WHERE id = ?",
+    [floatsToBlob(vector), model, now(), id],
+  );
 }
 
 /**
@@ -82,7 +114,8 @@ export async function addMemory({
     id = existing.id;
     db.run(
       `UPDATE projectMemory SET zedSessionId=?, scope=?, kind=?, title=?, content=?, meta=?, source=?,
-       status=?, revision=?, validFrom=?, validTo=?, updatedAt=? WHERE id=?`,
+       status=?, revision=?, validFrom=?, validTo=?, updatedAt=?,
+       embedding=NULL, embeddingModel=NULL, embeddedAt=NULL WHERE id=?`,
       [zedSessionId, SCOPES.has(scope) ? scope : "project", kind, cleanTitle, cleanContent, cleanMeta,
        source, status, revision, validFrom, validTo, ts, id],
     );
@@ -104,6 +137,10 @@ export async function addMemory({
     db.run("INSERT INTO projectMemoryFts(rowid, project_root, title, content) VALUES (?,?,?,?)",
       [id, projectRoot, cleanTitle, cleanContent]);
   }
+
+  // Advisory, not awaited: the row is already stored and lexically searchable,
+  // and the turn must not wait on a provider call (degradation matrix).
+  embedMemoryRow(id, cleanTitle ? `${cleanTitle}\n${cleanContent}` : cleanContent).catch(() => {});
   return { id };
 }
 
@@ -146,8 +183,12 @@ function buildMatchQuery(q) {
 /**
  * Search project memory. Trigram FTS with token-OR when available; LIKE
  * fallback for short queries, FTS-less adapters, or MATCH errors.
+ *
+ * With an embedding model configured (or an explicit `queryEmbedding`), the
+ * semantic top-K is merged in front of the lexical hits. Any embedding failure
+ * silently degrades to the lexical result.
  */
-export async function searchMemory({ projectRoot, q, scope = null, kinds = null, status = null, limit = 10 } = {}) {
+export async function searchMemory({ projectRoot, q, scope = null, kinds = null, status = null, limit = 10, queryEmbedding = null } = {}) {
   const db = await getAdapter();
   const lim = Math.min(Math.max(1, Number(limit) || 10), 50);
   const filters = ["projectRoot = ?"];
@@ -164,6 +205,7 @@ export async function searchMemory({ projectRoot, q, scope = null, kinds = null,
   const match = ftsOk ? buildMatchQuery(q) : null;
 
   // FTS path: project_root is a column inside the FTS table itself.
+  let lexical = null;
   if (match) {
     try {
       const extra = [];
@@ -184,17 +226,127 @@ export async function searchMemory({ projectRoot, q, scope = null, kinds = null,
          ORDER BY score LIMIT ?`,
         [match, projectRoot, ...extraParams, lim],
       );
-      return rows.map((r) => ({ ...rowToMemory(r), score: r.score }));
+      lexical = rows.map((r) => ({ ...rowToMemory(r), score: r.score }));
     } catch { /* fall through to LIKE */ }
   }
 
-  // LIKE fallback — also covers queries with no ≥3-char tokens.
-  const like = `%${String(q || "").replace(/[%_]/g, "")}%`;
+  if (!lexical) {
+    // LIKE fallback — also covers queries with no ≥3-char tokens.
+    const like = `%${String(q || "").replace(/[%_]/g, "")}%`;
+    const rows = db.all(
+      `SELECT * FROM projectMemory WHERE ${where} AND (title LIKE ? OR content LIKE ?) ORDER BY updatedAt DESC LIMIT ?`,
+      [...params, like, like, lim],
+    );
+    lexical = rows.map(rowToMemory);
+  }
+
+  const vector = await vectorSearch({ db, q, where, params, limit: lim, queryEmbedding });
+  if (!vector?.length) return lexical;
+  return mergeHybridResults(lexical, vector, lim);
+}
+
+/**
+ * Semantic top-K over the stored vectors.
+ *
+ * Returns null when semantic search is off or the provider failed, so the
+ * caller keeps the lexical answer. Rows embedded with another model are
+ * skipped unless the caller supplied the query vector itself (tests, tools).
+ */
+async function vectorSearch({ db, q, where, params, limit, queryEmbedding }) {
+  try {
+    let query = queryEmbedding;
+    const mod = await embeddingsModule();
+    const model = (await mod?.getEmbeddingModelSetting()) || null;
+    if (!query && model && String(q || "").trim()) {
+      query = (await mod.embedTexts([String(q)]))?.[0] || null;
+    }
+    if (!query?.length) return null;
+
+    const modelFilter = model && !queryEmbedding ? " AND embeddingModel = ?" : "";
+    const rows = db.all(
+      `SELECT * FROM projectMemory WHERE ${where} AND embedding IS NOT NULL${modelFilter}
+       ORDER BY updatedAt DESC LIMIT ?`,
+      modelFilter
+        ? [...params, model, VECTOR_CANDIDATE_LIMIT]
+        : [...params, VECTOR_CANDIDATE_LIMIT],
+    );
+    return rankBySimilarity(query, rows.map(rowToMemory), limit);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Backfill embeddings for stored memories.
+ *
+ * Run after setting or changing `memoryEmbeddingModel`: rows without a vector,
+ * or with one from another model, are re-embedded in batches. Provider
+ * failures are counted, not thrown, so a partial run still saves what
+ * succeeded.
+ */
+export async function indexMemoryEmbeddings({ projectRoot = null, force = false } = {}) {
+  const mod = await embeddingsModule();
+  const model = await mod?.getEmbeddingModelSetting();
+  if (!model) throw new Error("memory embedding model is not configured");
+  const db = await getAdapter();
+  const filters = [];
+  const params = [];
+  if (projectRoot) { filters.push("projectRoot = ?"); params.push(projectRoot); }
+  if (!force) { filters.push("(embedding IS NULL OR embeddingModel != ?)"); params.push(model); }
   const rows = db.all(
-    `SELECT * FROM projectMemory WHERE ${where} AND (title LIKE ? OR content LIKE ?) ORDER BY updatedAt DESC LIMIT ?`,
-    [...params, like, like, lim],
+    `SELECT id, title, content FROM projectMemory
+     ${filters.length ? "WHERE " + filters.join(" AND ") : ""}
+     ORDER BY updatedAt DESC LIMIT 5000`,
+    params,
   );
-  return rows.map(rowToMemory);
+  const BATCH = 32;
+  let embedded = 0;
+  let failed = 0;
+  for (let i = 0; i < rows.length; i += BATCH) {
+    const batch = rows.slice(i, i + BATCH);
+    const vectors = await mod.embedTexts(
+      batch.map((row) => (row.title ? `${row.title}\n${row.content}` : row.content)),
+    );
+    if (!vectors) {
+      failed += batch.length;
+      continue;
+    }
+    for (let j = 0; j < batch.length; j += 1) {
+      const vector = vectors[j];
+      if (!vector) {
+        failed += 1;
+        continue;
+      }
+      db.run(
+        "UPDATE projectMemory SET embedding = ?, embeddingModel = ?, embeddedAt = ? WHERE id = ?",
+        [floatsToBlob(vector), model, now(), batch[j].id],
+      );
+      embedded += 1;
+    }
+  }
+  return { model, scanned: rows.length, embedded, failed };
+}
+
+/** How much of the memory has a vector for the configured model. */
+export async function memoryEmbeddingStatus({ projectRoot = null } = {}) {
+  const mod = await embeddingsModule();
+  const model = (await mod?.getEmbeddingModelSetting()) || null;
+  const db = await getAdapter();
+  const where = projectRoot ? "WHERE projectRoot = ?" : "";
+  const params = projectRoot ? [projectRoot] : [];
+  const total = db.get(`SELECT COUNT(*) AS n FROM projectMemory ${where}`, params)?.n || 0;
+  const embedded =
+    db.get(
+      `SELECT COUNT(*) AS n FROM projectMemory ${where ? where + " AND" : "WHERE"} embedding IS NOT NULL`,
+      params,
+    )?.n || 0;
+  const current = model
+    ? db.get(
+        `SELECT COUNT(*) AS n FROM projectMemory ${where ? where + " AND" : "WHERE"} embeddingModel = ?`,
+        [...params, model],
+      )?.n || 0
+    : 0;
+  return { model, total, embedded, current };
 }
 
 export async function listMemory({ projectRoot, scope = null, kind = null, status = "active", limit = 100 } = {}) {

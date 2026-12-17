@@ -38,6 +38,23 @@ describe("projectMemoryRepo", () => {
     expect(r.length).toBe(0);
   });
 
+  it("hybrid search puts a semantic hit in front of lexical ones", async () => {
+    const root = "/tmp/vector-project";
+    const { getAdapter } = await import("../../src/lib/db/driver.js");
+    const { floatsToBlob } = await import("../../src/lib/memory/embeddingMath.js");
+    const semantic = await repo.addMemory({ projectRoot: root, title: "deploy pipeline", content: "kubernetes rollout with canary" });
+    const lexical = await repo.addMemory({ projectRoot: root, title: "css theming", content: "tailwind tokens for the dashboard" });
+    const db = await getAdapter();
+    db.run("UPDATE projectMemory SET embedding = ?, embeddingModel = 'test/model' WHERE id = ?", [floatsToBlob([1, 0]), semantic.id]);
+    db.run("UPDATE projectMemory SET embedding = ?, embeddingModel = 'test/model' WHERE id = ?", [floatsToBlob([0, 1]), lexical.id]);
+    // The query vector points at the deploy row; "css" only matches the other
+    // lexically. Both must survive, the semantic one first.
+    const r = await repo.searchMemory({ projectRoot: root, q: "css", queryEmbedding: [1, 0], limit: 10 });
+    expect(r[0].id).toBe(semantic.id);
+    expect(r[0].match).toBe("vector");
+    expect(r.find((m) => m.id === lexical.id)?.match).toBe("lexical");
+  });
+
   it("redacts secrets on write", async () => {
     const secret = "sk-TESTSECRET999999999";
     await repo.addMemory({ projectRoot: ROOT, content: `token is ${secret} ok` });

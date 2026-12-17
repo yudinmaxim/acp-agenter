@@ -1,6 +1,6 @@
 # Memory + Coordinator — детальный план реализации
 
-Статус: **рефактор ребрендинга завершён** (`974507fc`) — возвращаемся к памяти. Выполнено: фаза A (`04efee1e`), пилот B (`21f1251c`), C1 MCP memory tools (`34e7ed3a`), C1.5 таксономия памяти (scopes/kinds, `meta`, decision- и structure-карточки), C2.5 project scanner (фоновая карта проекта → `kind=structure`, digest-инъекция). Решение по хранению: центральная БД остаётся источником истины; per-project `.acp-agenter/` — возможный будущий экспорт (обсуждалось, отложено). Следующая фаза: C2 vector search (через существующий embeddings router). `code_lookup`/symbol index — после C2; частично закрыт внешним `sqlang` MCP (tree-sitter syntax rows, `query`/`mutate`), который роутер инжектит в ACP-сессии вместе с memory и host-runner — все три built-in MCP имеют dashboard-тоглы (`settings.acpBuiltinMcp`, default on) на `/dashboard/mcp-servers`. Базируется на:
+Статус: **рефактор ребрендинга завершён** (`974507fc`) — возвращаемся к памяти. Выполнено: фаза A (`04efee1e`), пилот B (`21f1251c`), C1 MCP memory tools (`34e7ed3a`), C1.5 таксономия памяти (scopes/kinds, `meta`, decision- и structure-карточки), C2.5 project scanner (фоновая карта проекта → `kind=structure`, digest-инъекция), C2 vector search (embeddings через существующий embeddings router, гибрид vector∪FTS, переиндексация из `/dashboard/memory`). Решение по хранению: центральная БД остаётся источником истины; per-project `.acp-agenter/` — возможный будущий экспорт (обсуждалось, отложено). Следующая фаза: C3 hybrid-координатор (embeddings-search по сырому промпту → `[Relevant memory]` без LLM). `code_lookup`/symbol index — после C2; частично закрыт внешним `sqlang` MCP (tree-sitter syntax rows, `query`/`mutate`), который роутер инжектит в ACP-сессии вместе с memory и host-runner — все три built-in MCP имеют dashboard-тоглы (`settings.acpBuiltinMcp`, default on) на `/dashboard/mcp-servers`. Базируется на:
 - `docs/ACP-SYNC-RESEARCH-REPORT.md` (факты по ACP-синхронизации и памяти)
 - Закоммиченный пилот: `04efee1e` (фаза A, hardening) + `21f1251c` (фаза B, projectMemory)
 - Обсуждение архитектуры: координатор-модель + MCP для рабочего агента + graceful degradation
@@ -71,7 +71,7 @@
 | Embeddings-роутинг | ✅ | `open-sse/handlers/embeddingProviders/` (openai, gemini) |
 | Координатор (LLM/embedding pre-prompt) | ❌ | — |
 | MCP tools памяти для агентов | ✅ | `src/lib/memory/mcpServer.js` (search/remember/digest) |
-| Vector-поиск по памяти | ❌ | FTS5 trigram only (baseline: 5/8 на парафразах) |
+| Vector-поиск по памяти | ✅ C2 | embeddings (float32 BLOB) + гибрид vector∪FTS; настройка `memoryEmbeddingModel`, фоновая индексация, переиндексация из UI |
 | UI памяти | ✅ v1 | `/dashboard/memory`: список/поиск/фильтры, add/archive/delete, digest preview, rescan structure; `GET /api/project-memory/projects` |
 
 ## 3. Компоненты к постройке
@@ -188,7 +188,7 @@
 Они полезны для «цепочки типов в монорепе», но требуют парсинга языков;
 карта проекта уже снимает основной вопрос «что это за репозиторий».
 
-### 3.2. Vector-поиск по памяти (снимает проблему 5/8)
+### 3.2. Vector-поиск по памяти (реализовано, C2) (снимает проблему 5/8)
 
 **Что:** добавить embeddings в `projectMemory` для semantic search.
 
@@ -285,7 +285,7 @@ memory.embeddingModel        = ""            # для 3.2, независим о
 4. Фоновый вызов в `session/new` + гарантия перед первым digest; `/api/project-memory/scan`.
 5. Тесты: карта без build-каталогов, upsert/инвалидация, зеркало/restore, digest-инъекция на первом промпте.
 
-### Фаза C2 — Vector search
+### Фаза C2 — Vector search (реализовано)
 1. Проверить sqlite-vec на node:sqlite; иначе brute-force.
 2. `embeddingModel` setting + embed-on-write (async, fail-open).
 3. Гибридный search: vector ∪ FTS, merge по score.

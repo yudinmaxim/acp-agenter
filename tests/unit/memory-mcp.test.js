@@ -15,6 +15,8 @@ process.env.NINEROUTER_HOST_RUNNER = "0";
 // Same isolation for sqlang: a host-installed binary must not leak into
 // the mcpServers assertions below.
 process.env.ACPAGENTER_SQLANG_BIN = "/nonexistent/sqlang";
+// And godot-mcp: the image ships it on PATH, which would add a third server.
+process.env.ACPAGENTER_GODOT_MCP_BIN = "/nonexistent/godot-mcp";
 
 let mcp, http, target, proxyKey, repo, createAcpServer, harness;
 
