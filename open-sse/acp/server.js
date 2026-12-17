@@ -29,6 +29,7 @@ import { DEFAULT_SKILL_IDS } from "../../src/shared/constants/skills.js";
 import { ACP_CANCEL_GRACE_MS, ACP_PROMPT_STALL_TIMEOUT_MS, ACP_TOOL_USE_NOTES } from "../config/runtimeConfig.js";
 import { redactSecrets } from "../../src/lib/secretRedaction.js";
 import { addTurnMemory, digestMemory } from "../../src/lib/db/repos/projectMemoryRepo.js";
+import { buildRelevantMemoryBlock } from "../../src/lib/memory/relevantMemory.js";
 import { ensureStructureMemory } from "../../src/lib/memory/projectScanner.js";
 import { memoryMcpTarget } from "../../src/lib/mcp/memoryTarget.js";
 import { isBuiltinMcpEnabled } from "../../src/lib/mcp/builtinMcp.js";
@@ -761,6 +762,27 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       }
     }
 
+    const userText = extractPromptText(prompt);
+
+    // Relevant memory (C3): semantic top-K for this prompt, separate from the
+    // once-per-session digest above. Cached per prompt hash inside the
+    // dialogue, fail-open: no model, no provider or no hits leaves the prompt
+    // exactly as it is.
+    try {
+      if (!dialogue.relevantMemoryCache) dialogue.relevantMemoryCache = new Map();
+      const block = await buildRelevantMemoryBlock({
+        projectRoot: dialogue.cwd || "",
+        promptText: userText,
+        cache: dialogue.relevantMemoryCache,
+      });
+      if (block) {
+        effectivePrompt = [{ type: "text", text: `${block}\n\n` }, ...effectivePrompt];
+        log("info", `injected relevant memory (${block.length} chars) for ${dialogue.cwd}`);
+      }
+    } catch (err) {
+      log("warn", `relevant memory unavailable: ${err?.message || err}`);
+    }
+
     // Standing tool-use notes: once per dialogue, before the mode instruction
     // and the digest. Agents working through this façade see the same guidance
     // REST executors get via buildPromptText — keeps it out of every turn's
@@ -772,7 +794,6 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
 
     if (dialogue.promptInFlight) return fail(id, INVALID_PARAMS, "session/prompt already in progress");
     dialogue.promptInFlight = true;
-    const userText = extractPromptText(prompt);
     let userEntryIndex = -1;
     if (userText) {
       pushHistory(dialogue, { role: "user", text: userText.slice(0, ASSISTANT_ENTRY_MAX_CHARS) });

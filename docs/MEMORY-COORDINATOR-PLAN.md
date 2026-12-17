@@ -1,6 +1,6 @@
 # Memory + Coordinator — детальный план реализации
 
-Статус: **рефактор ребрендинга завершён** (`974507fc`) — возвращаемся к памяти. Выполнено: фаза A (`04efee1e`), пилот B (`21f1251c`), C1 MCP memory tools (`34e7ed3a`), C1.5 таксономия памяти (scopes/kinds, `meta`, decision- и structure-карточки), C2.5 project scanner (фоновая карта проекта → `kind=structure`, digest-инъекция), C2 vector search (embeddings через существующий embeddings router, гибрид vector∪FTS, переиндексация из `/dashboard/memory`). Решение по хранению: центральная БД остаётся источником истины; per-project `.acp-agenter/` — возможный будущий экспорт (обсуждалось, отложено). Следующая фаза: C3 hybrid-координатор (embeddings-search по сырому промпту → `[Relevant memory]` без LLM). `code_lookup`/symbol index — после C2; частично закрыт внешним `sqlang` MCP (tree-sitter syntax rows, `query`/`mutate`), который роутер инжектит в ACP-сессии вместе с memory и host-runner — все три built-in MCP имеют dashboard-тоглы (`settings.acpBuiltinMcp`, default on) на `/dashboard/mcp-servers`. Базируется на:
+Статус: **рефактор ребрендинга завершён** (`974507fc`) — возвращаемся к памяти. Выполнено: фаза A (`04efee1e`), пилот B (`21f1251c`), C1 MCP memory tools (`34e7ed3a`), C1.5 таксономия памяти (scopes/kinds, `meta`, decision- и structure-карточки), C2.5 project scanner (фоновая карта проекта → `kind=structure`, digest-инъекция), C2 vector search (embeddings через существующий embeddings router, гибрид vector∪FTS, переиндексация из `/dashboard/memory`). Решение по хранению: центральная БД остаётся источником истины; per-project `.acp-agenter/` — возможный будущий экспорт (обсуждалось, отложено). Следующая фаза: C4 LLM-координатор (v1 hybrid C3 уже работает: embeddings-search по сырому промпту → `[Relevant memory]` без LLM, настройки в `/dashboard/memory`). `code_lookup`/symbol index — после C2; частично закрыт внешним `sqlang` MCP (tree-sitter syntax rows, `query`/`mutate`), который роутер инжектит в ACP-сессии вместе с memory и host-runner — все три built-in MCP имеют dashboard-тоглы (`settings.acpBuiltinMcp`, default on) на `/dashboard/mcp-servers`. Базируется на:
 - `docs/ACP-SYNC-RESEARCH-REPORT.md` (факты по ACP-синхронизации и памяти)
 - Закоммиченный пилот: `04efee1e` (фаза A, hardening) + `21f1251c` (фаза B, projectMemory)
 - Обсуждение архитектуры: координатор-модель + MCP для рабочего агента + graceful degradation
@@ -291,7 +291,7 @@ memory.embeddingModel        = ""            # для 3.2, независим о
 3. Гибридный search: vector ∪ FTS, merge по score.
 4. Тесты: recall на парафразах vs trigram baseline (5/8).
 
-### Фаза C3 — Координатор v1 (hybrid без LLM)
+### Фаза C3 — Координатор v1 (hybrid без LLM) (реализовано)
 1. Если C2 готов: pre-prompt embeddings-search по сырому userPrompt → top-K → `[Relevant memory]`.
 2. Кэш по prompt-hash внутри сессии (не дублировать на каждый turn).
 3. Тесты: инъекция, пустой результат, embedding-down fallback.

@@ -82,6 +82,9 @@ export default function MemoryClient() {
   const [embeddingStatus, setEmbeddingStatus] = useState(null);
   const [embeddingBusy, setEmbeddingBusy] = useState(false);
   const [embeddingRefresh, setEmbeddingRefresh] = useState(0);
+  const [memoryInject, setMemoryInject] = useState(true);
+  const [memoryTopK, setMemoryTopK] = useState("3");
+  const [memoryMaxChars, setMemoryMaxChars] = useState("1200");
 
   // Semantic-search card: the saved model comes from settings, the counters
   // from the embed route for the selected project. Advisory only — a failed
@@ -100,7 +103,12 @@ export default function MemoryClient() {
         const settings = settingsRes.ok ? await settingsRes.json() : null;
         const status = statusRes.ok ? await statusRes.json() : null;
         if (cancelled) return;
-        if (settings) setEmbeddingModel(settings.memoryEmbeddingModel || "");
+        if (settings) {
+          setEmbeddingModel(settings.memoryEmbeddingModel || "");
+          setMemoryInject(settings.memoryRelevantInject !== false);
+          setMemoryTopK(String(settings.memorySearchTopK ?? 3));
+          setMemoryMaxChars(String(settings.memoryRelevantMaxChars ?? 1200));
+        }
         if (status) setEmbeddingStatus(status);
       } catch {
         /* the card is advisory */
@@ -311,7 +319,12 @@ export default function MemoryClient() {
       const res = await fetch("/api/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ memoryEmbeddingModel: embeddingModel.trim() }),
+        body: JSON.stringify({
+          memoryEmbeddingModel: embeddingModel.trim(),
+          memoryRelevantInject: memoryInject,
+          memorySearchTopK: Number(memoryTopK) || 3,
+          memoryRelevantMaxChars: Number(memoryMaxChars) || 1200,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -435,10 +448,28 @@ export default function MemoryClient() {
             </p>
           )}
         </div>
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <div className="pb-1">
+            <Toggle
+              checked={memoryInject}
+              onChange={setMemoryInject}
+              label="Автоподстановка в промпт"
+            />
+          </div>
+          <div className="w-24">
+            <Input label="Top-K" value={memoryTopK} onChange={(e) => setMemoryTopK(e?.target?.value ?? e)} />
+          </div>
+          <div className="w-36">
+            <Input label="Лимит символов" value={memoryMaxChars} onChange={(e) => setMemoryMaxChars(e?.target?.value ?? e)} />
+          </div>
+        </div>
         <p className="mt-2 text-xs text-text-muted">
           Например <code className="font-mono">openai/text-embedding-3-small</code> или{" "}
           <code className="font-mono">gemini/gemini-embedding-001</code>. Новая память
           индексируется в фоне; если провайдер недоступен, поиск падает обратно на FTS.
+          При включённой автоподстановке top-K релевантных карточек добавляются в промпт
+          агента отдельным блоком <code className="font-mono">[Relevant memory]</code>{" "}
+          (нужна embedding-модель; выключено — блок не добавляется).
         </p>
       </Card>
 
