@@ -25,6 +25,8 @@ export async function GET(_request, { params }) {
         createdAt: dialogue.createdAt,
         updatedAt: dialogue.updatedAt,
         skillId: dialogue.skillId || "none",
+        skillIds: Array.isArray(dialogue.skillIds) ? dialogue.skillIds : [],
+        baselineSkills: dialogue.baselineSkills !== false,
         executionMode: dialogue.executionMode || "development",
         historyDropped: dialogue.historyDropped || 0,
         messageCount: messages.length,

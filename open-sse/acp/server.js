@@ -273,6 +273,36 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
   const dialogues = new Map();
   const childRequests = new Map();
 
+  // ACP config options carry one value each, so parallel skill choice is three
+  // select slots plus a switch for the baseline skills. Slots are positional
+  // and may be empty; the same skill in two slots is applied once.
+  const SKILL_SLOT_OPTION_IDS = ["acp-agenter_skill", "acp-agenter_skill_2", "acp-agenter_skill_3"];
+  const BASELINE_SKILL_OPTION_ID = "acp-agenter_baseline";
+
+  function skillSlotsOf(dialogue) {
+    const stored = Array.isArray(dialogue?.skillIds) ? dialogue.skillIds : [];
+    return SKILL_SLOT_OPTION_IDS.map((_, index) => {
+      const value = stored[index];
+      if (typeof value === "string" && value && value !== "none") return value;
+      // Backward compatibility: older dialogues stored one skillId.
+      if (index === 0 && typeof dialogue?.skillId === "string" && dialogue.skillId !== "none") {
+        return dialogue.skillId;
+      }
+      return "";
+    });
+  }
+
+  function setSkillSlot(dialogue, index, value) {
+    const slots = skillSlotsOf(dialogue);
+    slots[index] = value === "none" ? "" : value;
+    dialogue.skillIds = slots;
+    // Mirror the first slot into the legacy field older readers use.
+    dialogue.skillId = slots[0] || "none";
+  }
+
+  // Baseline skills (host-console) are on unless this session turned them off.
+  const baselineSkillsEnabled = (dialogue) => dialogue?.baselineSkills !== false;
+
   async function persist(sessionId, dialogue) {
     dialogue.childSessions = collectChildSessions(dialogue);
     const payload = {
@@ -285,6 +315,8 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       history: dialogue.history || [],
       historyDropped: dialogue.historyDropped || 0,
       skillId: dialogue.skillId || "none",
+      skillIds: skillSlotsOf(dialogue),
+      baselineSkills: baselineSkillsEnabled(dialogue),
       appliedSkills: dialogue.appliedSkills || [],
       executionMode: dialogue.executionMode || "development",
     };
@@ -576,7 +608,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     clientCapabilities = params?.clientCapabilities || {};
     const catalog = modelCatalog ? await modelCatalog() : [];
     log("info", `initialize catalog models=${catalog.length} ids=${catalog.map((entry) => entry.modelId ?? entry.id).join(",")}`);
-    const extraOptions = await buildExtraOptions([], catalog, "", { skillId: "none" });
+    const extraOptions = await buildExtraOptions([], catalog, "", { skillIds: [], baselineSkills: true });
     reply(id, {
       protocolVersion: PROTOCOL_VERSION,
       agentCapabilities: AGENT_CAPABILITIES,
@@ -613,6 +645,8 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       promptInFlight: false,
       configOptions: [],
       skillId: "none",
+      skillIds: ["", "", ""],
+      baselineSkills: true,
       appliedSkills: [],
       executionMode,
       executionModeNative: Boolean(child.sessionMode?.values?.[executionMode]),
@@ -705,22 +739,27 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       }
     }
 
-    let selectedSkill = null;
-    if (dialogue.skillId && dialogue.skillId !== "none") {
-      selectedSkill = resolveSkill ? await resolveSkill(dialogue.skillId) : null;
-      if (!selectedSkill) return fail(id, INVALID_PARAMS, `selected AcpAgenter skill is unavailable: ${dialogue.skillId}`);
-    }
-    // ACP config options allow one explicit skill, so baseline skills from
-    // defaultSkillIds (host-console) are injected alongside it. Both are
-    // tracked per child session in appliedSkills to keep the prompt stable.
-    const skillCandidates = [];
-    for (const skillId of defaultSkillIds || []) {
-      if (!skillId || skillId === "none" || skillId === selectedSkill?.id) continue;
+    const selectedSkills = [];
+    for (const skillId of skillSlotsOf(dialogue)) {
+      if (!skillId) continue;
       const skill = resolveSkill ? await resolveSkill(skillId) : null;
-      if (skill && !skillCandidates.some((entry) => entry.id === skill.id)) skillCandidates.push(skill);
+      if (!skill) return fail(id, INVALID_PARAMS, `selected AcpAgenter skill is unavailable: ${skillId}`);
+      if (!selectedSkills.some((entry) => entry.id === skill.id)) selectedSkills.push(skill);
     }
-    if (selectedSkill && !skillCandidates.some((entry) => entry.id === selectedSkill.id)) {
-      skillCandidates.push(selectedSkill);
+    // Baseline skills from defaultSkillIds (host-console) are injected
+    // alongside the explicit slots unless this session switched them off.
+    // Everything is tracked per child session in appliedSkills, so each skill
+    // enters the prompt once.
+    const skillCandidates = [];
+    if (baselineSkillsEnabled(dialogue)) {
+      for (const skillId of defaultSkillIds || []) {
+        if (!skillId || skillId === "none") continue;
+        const skill = resolveSkill ? await resolveSkill(skillId) : null;
+        if (skill && !skillCandidates.some((entry) => entry.id === skill.id)) skillCandidates.push(skill);
+      }
+    }
+    for (const skill of selectedSkills) {
+      if (!skillCandidates.some((entry) => entry.id === skill.id)) skillCandidates.push(skill);
     }
     const appliedSkills = new Set(dialogue.appliedSkills || []);
     const pendingSkills = [];
@@ -1060,6 +1099,8 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       childSessions: stored.childSessions || {},
       clientMcpServers,
       skillId: typeof stored.skillId === "string" ? stored.skillId : "none",
+      skillIds: skillSlotsOf(stored),
+      baselineSkills: stored.baselineSkills !== false,
       appliedSkills: Array.isArray(stored.appliedSkills) ? stored.appliedSkills : [],
       executionMode: EXECUTION_MODES.has(stored.executionMode) ? stored.executionMode : "development",
       executionModeNative: false,
@@ -1132,14 +1173,27 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       return reply(id, { configOptions: dialogue.configOptions });
     }
 
-    if (configId === "acp-agenter_skill") {
+    const skillSlotIndex = SKILL_SLOT_OPTION_IDS.indexOf(configId);
+    if (skillSlotIndex !== -1) {
       if (typeof value !== "string") return fail(id, INVALID_PARAMS, "skill value must be a string");
       if (value !== "none" && !(await resolveSkill?.(value))) {
         return fail(id, INVALID_PARAMS, `AcpAgenter skill is not enabled: ${value}`);
       }
-      dialogue.skillId = value;
+      setSkillSlot(dialogue, skillSlotIndex, value);
       dialogue.configOptions = (dialogue.configOptions || []).map((option) =>
-        option.id === "acp-agenter_skill" ? { ...option, currentValue: value } : option
+        option.id === configId ? { ...option, currentValue: value } : option
+      );
+      await persist(sessionId, dialogue);
+      return reply(id, { configOptions: dialogue.configOptions });
+    }
+
+    if (configId === BASELINE_SKILL_OPTION_ID) {
+      if (value !== "on" && value !== "off") {
+        return fail(id, INVALID_PARAMS, "baseline value must be on or off");
+      }
+      dialogue.baselineSkills = value === "on";
+      dialogue.configOptions = (dialogue.configOptions || []).map((option) =>
+        option.id === BASELINE_SKILL_OPTION_ID ? { ...option, currentValue: value } : option
       );
       await persist(sessionId, dialogue);
       return reply(id, { configOptions: dialogue.configOptions });

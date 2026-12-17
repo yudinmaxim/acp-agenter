@@ -80,12 +80,13 @@ function promptText(prompt) {
     .join("\n");
 }
 
-async function setupSession({ selectedSkill, resolveSkill } = {}) {
+async function setupSession({ selectedSkill, selectedSkills, baseline, resolveSkill } = {}) {
   const out = [];
   const child = fakeChild();
   const skills = {
     "host-console": { id: "host-console", name: "Консоль хоста", content: "HOST SKILL BODY" },
     aae: { id: "aae", name: "Agentic Algorithm Engineering", content: "AAE SKILL BODY" },
+    designmd: { id: "designmd", name: "Design system", content: "DESIGN SKILL BODY" },
   };
   const server = createAcpServer({
     write: (frame) => out.push(frame),
@@ -97,12 +98,23 @@ async function setupSession({ selectedSkill, resolveSkill } = {}) {
   await server.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 1 } });
   await server.handle({ jsonrpc: "2.0", id: 2, method: "session/new", params: { cwd: CWD } });
   const sessionId = out[1].result.sessionId;
-  if (selectedSkill) {
+  const slotIds = ["acp-agenter_skill", "acp-agenter_skill_2", "acp-agenter_skill_3"];
+  const selections = selectedSkills ?? (selectedSkill ? [selectedSkill] : []);
+  let requestId = 3;
+  for (const [index, value] of selections.entries()) {
     await server.handle({
       jsonrpc: "2.0",
-      id: 3,
+      id: requestId++,
       method: "session/set_config_option",
-      params: { sessionId, configId: "acp-agenter_skill", value: selectedSkill },
+      params: { sessionId, configId: slotIds[index] || slotIds[0], value },
+    });
+  }
+  if (baseline) {
+    await server.handle({
+      jsonrpc: "2.0",
+      id: requestId++,
+      method: "session/set_config_option",
+      params: { sessionId, configId: "acp-agenter_baseline", value: baseline },
     });
   }
   return { server, child, out, sessionId };
@@ -195,5 +207,36 @@ describe("default host-console skill", () => {
       params: { sessionId, prompt: [{ type: "text", text: "hi" }] },
     });
     expect(promptText(child.prompts[0])).toContain("[AcpAgenter skill: host-console");
+  });
+
+  it("applies three explicit skill slots in parallel, once each", async () => {
+    // host-console sits in a slot AND is the baseline: still one copy.
+    const { server, child, sessionId } = await setupSession({
+      selectedSkills: ["host-console", "aae", "designmd"],
+    });
+    await server.handle({
+      jsonrpc: "2.0",
+      id: 20,
+      method: "session/prompt",
+      params: { sessionId, prompt: [{ type: "text", text: "hi" }] },
+    });
+    const prompt = promptText(child.prompts[0]);
+    expect(prompt).toContain("HOST SKILL BODY");
+    expect(prompt).toContain("AAE SKILL BODY");
+    expect(prompt).toContain("DESIGN SKILL BODY");
+    expect(prompt.match(/\[AcpAgenter skill: host-console/g)).toHaveLength(1);
+  });
+
+  it("drops the baseline skills when the session switches them off", async () => {
+    const { server, child, sessionId } = await setupSession({ selectedSkill: "aae", baseline: "off" });
+    await server.handle({
+      jsonrpc: "2.0",
+      id: 20,
+      method: "session/prompt",
+      params: { sessionId, prompt: [{ type: "text", text: "hi" }] },
+    });
+    const prompt = promptText(child.prompts[0]);
+    expect(prompt).toContain("AAE SKILL BODY");
+    expect(prompt).not.toContain("HOST SKILL BODY");
   });
 });

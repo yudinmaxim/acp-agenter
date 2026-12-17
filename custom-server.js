@@ -238,6 +238,23 @@ async function attachAcpWebSocketToServer(server) {
 
     const extraOptions = async (_childOptions, _catalog, _providerId, dialogue) => {
       const skills = (await getAgentSkillsState()).filter((skill) => skill.installed && skill.enabled);
+      // ACP config options hold one value each, so parallel skill choice is
+      // three select slots; the baseline switch decides whether the default
+      // skills (host-console) ride along.
+      const slotIds = ["acp-agenter_skill", "acp-agenter_skill_2", "acp-agenter_skill_3"];
+      const storedSlots = Array.isArray(dialogue?.skillIds) ? dialogue.skillIds : [];
+      const slotValue = (index) => {
+        const value = storedSlots[index];
+        if (typeof value === "string" && value && value !== "none") return value;
+        if (index === 0 && typeof dialogue?.skillId === "string" && dialogue.skillId !== "none") {
+          return dialogue.skillId;
+        }
+        return "none";
+      };
+      const skillOptions = [
+        { value: "none", name: "No skill" },
+        ...skills.map((skill) => ({ value: skill.id, name: skill.name })),
+      ];
       return [{
         id: "acp-agenter_execution_mode",
         category: "mode",
@@ -248,15 +265,24 @@ async function attachAcpWebSocketToServer(server) {
           { value: "planning", name: "Планирование" },
           { value: "development", name: "Разработка" },
         ],
-      }, {
-        id: "acp-agenter_skill",
+      },
+      ...slotIds.map((id, index) => ({
+        id,
         category: "skill",
         type: "select",
-        name: "AcpAgenter skill",
-        currentValue: dialogue?.skillId || "none",
+        name: index === 0 ? "AcpAgenter skill" : `AcpAgenter skill ${index + 1}`,
+        currentValue: slotValue(index),
+        options: skillOptions,
+      })),
+      {
+        id: "acp-agenter_baseline",
+        category: "skill",
+        type: "select",
+        name: "Default skills (host-console)",
+        currentValue: dialogue?.baselineSkills === false ? "off" : "on",
         options: [
-          { value: "none", name: "No skill" },
-          ...skills.map((skill) => ({ value: skill.id, name: skill.name })),
+          { value: "on", name: "On" },
+          { value: "off", name: "Off" },
         ],
       }];
     };
