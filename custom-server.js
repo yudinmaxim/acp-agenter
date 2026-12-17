@@ -239,8 +239,8 @@ async function attachAcpWebSocketToServer(server) {
     const extraOptions = async (_childOptions, _catalog, _providerId, dialogue) => {
       const skills = (await getAgentSkillsState()).filter((skill) => skill.installed && skill.enabled);
       // ACP config options hold one value each, so parallel skill choice is
-      // three select slots; the baseline switch decides whether the default
-      // skills (host-console) ride along.
+      // three select slots. There is no baseline skill: host-console is picked
+      // here like any other when a task needs the host console.
       const slotIds = ["acp-agenter_skill", "acp-agenter_skill_2", "acp-agenter_skill_3"];
       const storedSlots = Array.isArray(dialogue?.skillIds) ? dialogue.skillIds : [];
       const slotValue = (index) => {
@@ -255,36 +255,27 @@ async function attachAcpWebSocketToServer(server) {
         { value: "none", name: "No skill" },
         ...skills.map((skill) => ({ value: skill.id, name: skill.name })),
       ];
-      return [{
-        id: "acp-agenter_execution_mode",
-        category: "mode",
-        type: "select",
-        name: "Режим запуска",
-        currentValue: dialogue?.executionMode || "development",
-        options: [
-          { value: "planning", name: "Планирование" },
-          { value: "development", name: "Разработка" },
-        ],
-      },
-      ...slotIds.map((id, index) => ({
-        id,
-        category: "skill",
-        type: "select",
-        name: index === 0 ? "AcpAgenter skill" : `AcpAgenter skill ${index + 1}`,
-        currentValue: slotValue(index),
-        options: skillOptions,
-      })),
-      {
-        id: "acp-agenter_baseline",
-        category: "skill",
-        type: "select",
-        name: "Default skills (host-console)",
-        currentValue: dialogue?.baselineSkills === false ? "off" : "on",
-        options: [
-          { value: "on", name: "On" },
-          { value: "off", name: "Off" },
-        ],
-      }];
+      return [
+        {
+          id: "acp-agenter_execution_mode",
+          category: "mode",
+          type: "select",
+          name: "Режим запуска",
+          currentValue: dialogue?.executionMode || "development",
+          options: [
+            { value: "planning", name: "Планирование" },
+            { value: "development", name: "Разработка" },
+          ],
+        },
+        ...slotIds.map((id, index) => ({
+          id,
+          category: "skill",
+          type: "select",
+          name: index === 0 ? "AcpAgenter skill" : `AcpAgenter skill ${index + 1}`,
+          currentValue: slotValue(index),
+          options: skillOptions,
+        })),
+      ];
     };
 
     attachAcpWebSocket(server, {

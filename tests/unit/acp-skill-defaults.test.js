@@ -1,7 +1,8 @@
-// host-console (hostrunner) is the baseline skill: ACP config options expose
-// one explicit skill, so task skills must never replace host instructions.
-// Covered here: the bundled default resolves, multi-skill prompt composition
-// and the ACP server injecting both the default and the selected skill once.
+// Skill selection in ACP sessions: no skill is forced on by default, up to
+// three explicit slots compose in parallel, and a deployment-configured
+// baseline still applies once per child. Covered here: the default list being
+// empty, multi-skill prompt composition, slot dedupe and the ACP server
+// injecting each skill once.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
@@ -20,13 +21,12 @@ let applyAgentSkills;
 let agentSkillReceipts;
 let DEFAULT_SKILL_IDS;
 let resolveDefaultAgentSkills;
-let updateSkillState;
 let createAcpServer;
 
 beforeAll(async () => {
   ({ applyAgentSkills, agentSkillReceipts } = await import("../../open-sse/executors/lib/acpCommon.js"));
   ({ DEFAULT_SKILL_IDS } = await import("../../src/shared/constants/skills.js"));
-  ({ resolveDefaultAgentSkills, updateSkillState } = await import("../../src/lib/agentSkills.js"));
+  ({ resolveDefaultAgentSkills } = await import("../../src/lib/agentSkills.js"));
   ({ createAcpServer } = await import("../../open-sse/acp/server.js"));
 });
 
@@ -80,7 +80,7 @@ function promptText(prompt) {
     .join("\n");
 }
 
-async function setupSession({ selectedSkill, selectedSkills, baseline, resolveSkill } = {}) {
+async function setupSession({ selectedSkill, selectedSkills, resolveSkill, defaultSkillIds } = {}) {
   const out = [];
   const child = fakeChild();
   const skills = {
@@ -93,6 +93,7 @@ async function setupSession({ selectedSkill, selectedSkills, baseline, resolveSk
     openChild: async () => child,
     modelCatalog: () => [{ modelId: "codex-acp/gpt-5.4", name: "GPT 5.4" }],
     resolveSkill: resolveSkill ?? (async (id) => skills[id] ?? null),
+    ...(defaultSkillIds ? { defaultSkillIds } : {}),
     log: () => {},
   });
   await server.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 1 } });
@@ -109,32 +110,19 @@ async function setupSession({ selectedSkill, selectedSkills, baseline, resolveSk
       params: { sessionId, configId: slotIds[index] || slotIds[0], value },
     });
   }
-  if (baseline) {
-    await server.handle({
-      jsonrpc: "2.0",
-      id: requestId++,
-      method: "session/set_config_option",
-      params: { sessionId, configId: "acp-agenter_baseline", value: baseline },
-    });
-  }
   return { server, child, out, sessionId };
 }
 
-describe("default host-console skill", () => {
-  it("ships host-console as the bundled default skill", async () => {
-    expect(DEFAULT_SKILL_IDS).toContain("host-console");
-    const defaults = await resolveDefaultAgentSkills();
-    expect(defaults.map((skill) => skill.id)).toEqual(["host-console"]);
-    expect(defaults[0].content).toContain("hostrunner");
+describe("skill selection", () => {
+  it("ships no always-on skill by default", async () => {
+    expect(DEFAULT_SKILL_IDS).toEqual([]);
+    expect(await resolveDefaultAgentSkills()).toEqual([]);
   });
 
-  it("skips the default when the operator disables it", async () => {
-    await updateSkillState("host-console", { enabled: false });
-    try {
-      expect(await resolveDefaultAgentSkills()).toEqual([]);
-    } finally {
-      await updateSkillState("host-console", { enabled: true });
-    }
+  it("still offers host-console for the explicit slots", async () => {
+    const { resolveEnabledAgentSkillById } = await import("../../src/lib/agentSkills.js");
+    const skill = await resolveEnabledAgentSkillById("host-console");
+    expect(skill?.content).toContain("hostrunner");
   });
 
   it("composes multiple skills in order with a receipt for each", () => {
@@ -152,8 +140,11 @@ describe("default host-console skill", () => {
     );
   });
 
-  it("injects the default alongside a selected skill once per child session", async () => {
-    const { server, child, out, sessionId } = await setupSession({ selectedSkill: "aae" });
+  it("injects a deployment-configured baseline alongside a selected slot once per child session", async () => {
+    const { server, child, out, sessionId } = await setupSession({
+      selectedSkill: "aae",
+      defaultSkillIds: ["host-console"],
+    });
 
     await server.handle({
       jsonrpc: "2.0",
@@ -198,7 +189,7 @@ describe("default host-console skill", () => {
     expect(prompt.match(/\[AcpAgenter skill: host-console/g)).toHaveLength(1);
   });
 
-  it("still injects the default when no skill is selected", async () => {
+  it("injects nothing when no skill is selected", async () => {
     const { server, child, sessionId } = await setupSession();
     await server.handle({
       jsonrpc: "2.0",
@@ -206,11 +197,10 @@ describe("default host-console skill", () => {
       method: "session/prompt",
       params: { sessionId, prompt: [{ type: "text", text: "hi" }] },
     });
-    expect(promptText(child.prompts[0])).toContain("[AcpAgenter skill: host-console");
+    expect(promptText(child.prompts[0])).not.toContain("[AcpAgenter skill:");
   });
 
   it("applies three explicit skill slots in parallel, once each", async () => {
-    // host-console sits in a slot AND is the baseline: still one copy.
     const { server, child, sessionId } = await setupSession({
       selectedSkills: ["host-console", "aae", "designmd"],
     });
@@ -227,16 +217,14 @@ describe("default host-console skill", () => {
     expect(prompt.match(/\[AcpAgenter skill: host-console/g)).toHaveLength(1);
   });
 
-  it("drops the baseline skills when the session switches them off", async () => {
-    const { server, child, sessionId } = await setupSession({ selectedSkill: "aae", baseline: "off" });
+  it("deduplicates the same skill across slots", async () => {
+    const { server, child, sessionId } = await setupSession({ selectedSkills: ["aae", "aae"] });
     await server.handle({
       jsonrpc: "2.0",
       id: 20,
       method: "session/prompt",
       params: { sessionId, prompt: [{ type: "text", text: "hi" }] },
     });
-    const prompt = promptText(child.prompts[0]);
-    expect(prompt).toContain("AAE SKILL BODY");
-    expect(prompt).not.toContain("HOST SKILL BODY");
+    expect(promptText(child.prompts[0]).match(/\[AcpAgenter skill: aae/g)).toHaveLength(1);
   });
 });

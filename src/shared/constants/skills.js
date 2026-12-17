@@ -7,10 +7,13 @@ const RAW_BASE = `https://raw.githubusercontent.com/${REPO}/refs/heads/${BRANCH}
 export const SKILLS_REPO_URL = `https://github.com/${REPO}`;
 
 // Skills applied as a baseline on every ACP turn, in addition to any skill
-// selected explicitly or auto-activated for the request. ACP config options
-// expose only one explicit skill, so host-console stays always-on to keep
-// hostrunner/Docker/Godot instructions available alongside a task skill.
-export const DEFAULT_SKILL_IDS = ["host-console"];
+// selected explicitly or auto-activated for the request.
+//
+// Empty by default: no skill is forced on every session. `host-console`
+// (hostrunner/Docker/Godot instructions) is still installed and can be picked
+// in any of the parallel ACP skill slots, or listed here by a deployment that
+// wants it always on.
+export const DEFAULT_SKILL_IDS = [];
 
 export const SKILLS = [
   {

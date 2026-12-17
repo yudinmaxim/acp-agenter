@@ -183,7 +183,7 @@ export default function SkillsPage() {
       <Card padding="md">
         <h2 className="text-sm font-semibold text-text-main">Скиллы для ACP-агентов</h2>
         <p className="text-xs text-text-muted mt-1">
-          Включённый скилл передаётся ACP-агенту, когда вы явно просите его применить: например, <code>$aae</code> для оптимизации, <code>$designmd</code> для работы по дизайн-системе проекта или <code>$host-console</code> для команд хоста (Docker, E2E, тесты). <code>host-console</code> при этом всегда подключается как скилл по умолчанию вместе с любым выбранным скиллом.
+          Включённый скилл передаётся ACP-агенту, когда вы явно просите его применить: например, <code>$aae</code> для оптимизации, <code>$designmd</code> для работы по дизайн-системе проекта или <code>$host-console</code> для команд хоста (Docker, E2E, тесты). В ACP-сессии можно выбрать до трёх скиллов параллельно — по умолчанию ни один не подключается.
         </p>
       </Card>
 
