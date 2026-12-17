@@ -37,11 +37,21 @@ export function createAcpTransport(child) {
       const line = buffer.slice(0, newline).trim();
       buffer = buffer.slice(newline + 1);
       if (!line) continue;
+      let message;
       try {
-        const message = JSON.parse(line);
-        for (const listener of listeners) listener(message);
+        message = JSON.parse(line);
       } catch {
         // Ignore non-JSON lines (agent banners, diagnostics, etc.).
+        continue;
+      }
+      for (const listener of listeners) {
+        // A listener bug must not vanish: swallowing it here once turned a
+        // TypeError in the config-pin helper into a turn that hung forever.
+        try {
+          listener(message);
+        } catch (err) {
+          console.error("[ACP transport] message listener failed:", err?.stack || err);
+        }
       }
     }
   });

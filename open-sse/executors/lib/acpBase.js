@@ -563,6 +563,11 @@ export class AcpAgentExecutor extends BaseExecutor {
 
   async execute({ model, body, credentials, acpPermissions, acpSessionDefaults, mcpProxyTargets, proxyOptions = null, signal, log }) {
     const { exe, envVar, args, tag, label, installHint, errorType } = this.acp;
+    // Captured here because `sseStream`'s start() is a method, not an arrow:
+    // `this` inside it is the stream source, so the pin helper below must not
+    // reach back through `this.acp` (it threw, and the transport swallowed it,
+    // hanging every turn that needed a config pin).
+    const configOptionMethods = this.acp.configOptionMethods;
     const b = body ?? {};
     const contextWindow = getCapabilitiesForModel(this.providerId, model).contextWindow || 200000;
     const guardedBody = stripHistoryForContext(b, contextWindow);
@@ -1037,7 +1042,7 @@ export class AcpAgentExecutor extends BaseExecutor {
         const sendNextConfigOption = () => {
           const next = pendingConfigSets.shift();
           if (!next) return;
-          const override = this.acp.configOptionMethods?.[next.configId];
+          const override = configOptionMethods?.[next.configId];
           // The id is registered before the write reaches the agent, so a
           // rejection is matched to this option either way. `set_config_option`
           // is registered inside sendRpc; an overridden RPC registers here.
