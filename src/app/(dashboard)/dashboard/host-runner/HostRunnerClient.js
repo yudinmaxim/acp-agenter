@@ -103,7 +103,6 @@ export default function HostRunnerClient() {
   // The dashboard password is asked in a modal exactly when an action needs a
   // signature — never stored, never shown on the page between actions.
   const [passwordPrompt, setPasswordPrompt] = useState(null);
-  const [modalPassword, setModalPassword] = useState("");
   // Rejected agent calls waiting for an explicit operator decision.
   const [pending, setPending] = useState([]);
   const [approvalArgv, setApprovalArgv] = useState({});
@@ -1004,63 +1003,71 @@ export default function HostRunnerClient() {
         </div>
       </Card>
 
-      <Modal
-        isOpen={Boolean(passwordPrompt)}
-        onClose={() => {
+      <PasswordModal
+        prompt={passwordPrompt}
+        busy={saving || Boolean(approving)}
+        onClose={() => setPasswordPrompt(null)}
+        onSubmit={(password) => {
+          const action = passwordPrompt?.action;
           setPasswordPrompt(null);
-          setModalPassword("");
+          if (action) action(password);
         }}
-        title="Пароль дашборда"
-        size="sm"
-      >
-        <div className="space-y-3">
-          <p className="text-xs text-text-muted">
-            {passwordPrompt?.kind === "save"
-              ? "Пароль нужен, чтобы подписать правку whitelist. Он проверяется здесь и на хосте."
-              : "Пароль нужен, чтобы подписать изменение одобрений и whitelist на хосте."}
-          </p>
-          <input
-            autoFocus
-            type="password"
-            autoComplete="current-password"
-            value={modalPassword}
-            onChange={(e) => setModalPassword(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter" || !modalPassword) return;
-              const action = passwordPrompt?.action;
-              const pwd = modalPassword;
-              setPasswordPrompt(null);
-              setModalPassword("");
-              if (action) action(pwd);
-            }}
-            placeholder="Пароль дашборда"
-            className="w-full rounded border border-border bg-transparent px-2 py-2 text-sm"
-          />
-          <div className="flex justify-end gap-2">
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setPasswordPrompt(null);
-                setModalPassword("");
-              }}
-            >
-              Отмена
-            </Button>
-            <Button
-              disabled={!modalPassword || saving || Boolean(approving)}
-              onClick={() => {
-                const action = passwordPrompt?.action;
-                const pwd = modalPassword;
-                setPasswordPrompt(null);
-                setModalPassword("");
-                if (action) action(pwd);
-              }}
-            >
-              Подтвердить
-            </Button>
-          </div>
-        </div>
-      </Modal>
+      />
     </div>
+  );
+}
+
+/**
+ * Password prompt in its own component.
+ *
+ * The input state lives here, not in HostRunnerClient: the page renders dozens
+ * of command cards, and a controlled input in the parent re-rendered all of
+ * them on every keystroke until the browser froze. Local state confines a
+ * keystroke to this modal.
+ */
+function PasswordModal({ prompt, busy, onClose, onSubmit }) {
+  const [password, setPassword] = useState("");
+
+  const close = () => {
+    setPassword("");
+    onClose();
+  };
+  const submit = () => {
+    if (!password || busy) return;
+    const value = password;
+    setPassword("");
+    onSubmit(value);
+  };
+
+  return (
+    <Modal isOpen={Boolean(prompt)} onClose={close} title="Пароль дашборда" size="sm">
+      <div className="space-y-3">
+        <p className="text-xs text-text-muted">
+          {prompt?.kind === "save"
+            ? "Пароль нужен, чтобы подписать правку whitelist. Он проверяется здесь и на хосте."
+            : "Пароль нужен, чтобы подписать изменение одобрений и whitelist на хосте."}
+        </p>
+        <input
+          autoFocus
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") submit();
+          }}
+          placeholder="Пароль дашборда"
+          className="w-full rounded border border-border bg-transparent px-2 py-2 text-sm"
+        />
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={close}>
+            Отмена
+          </Button>
+          <Button disabled={!password || busy} onClick={submit}>
+            Подтвердить
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
