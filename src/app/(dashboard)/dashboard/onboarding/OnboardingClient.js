@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import PropTypes from "prop-types";
 import { Badge, Button, Card, Input, Modal } from "@/shared/components";
 import { useNotificationStore } from "@/store/notificationStore";
 
@@ -69,6 +70,36 @@ function fmtUptime(sec) {
 function jobIsLive(job) {
   return job && !TERMINAL.has(job.status) && job.status !== "unknown";
 }
+
+/**
+ * Collapsible "what is this and why" note for an onboarding section.
+ * The page is a map of host-side switches; each section needs its purpose
+ * one click away without turning the page into a wall of text.
+ */
+function HelpNote({ children }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="text-xs">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex items-center gap-1 text-text-muted hover:text-text-main transition-colors"
+      >
+        <span className="material-symbols-outlined text-[14px]">help</span>
+        {open ? "Скрыть справку" : "Что это и зачем?"}
+      </button>
+      {open && (
+        <div className="mt-1.5 space-y-1 rounded-lg border border-border-subtle bg-surface-2/60 px-3 py-2 text-text-muted">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+HelpNote.propTypes = {
+  children: PropTypes.node,
+};
 
 export default function OnboardingClient() {
   const notify = useNotificationStore();
@@ -327,7 +358,9 @@ export default function OnboardingClient() {
         <div>
           <h1 className="text-xl font-bold text-text-main">Начало работы</h1>
           <p className="text-sm text-text-muted mt-1">
-            Онбординг: состояние host-runner, preflight хоста, VPN-канал и карта настроек.
+            Хостовая часть AcpAgenter: демон host-runner, инструменты хоста, Headroom,
+            ACP-агенты, VPN и docker-команды. Всё опционально — сам роутер работает и без этого;
+            у каждого раздела есть справка «Что это и зачем?».
           </p>
         </div>
         <div className="flex gap-2">
@@ -348,6 +381,21 @@ export default function OnboardingClient() {
 
       {/* Host-runner daemon */}
       <Card title="Host-runner демон" subtitle="systemd --user сервис на хосте">
+        <HelpNote>
+          <p>
+            Мост между контейнером и хостом: агенты кладут задания в очередь, демон на хосте
+            выполняет только команды из whitelist и возвращает результат.
+          </p>
+          <p>
+            У контейнера нет прямого доступа к Docker и файлам хоста, поэтому без демона
+            host-команды (<code className="font-mono">docker_*</code>, <code className="font-mono">godot_*</code>, e2e, php-тесты) не работают.
+          </p>
+          <p>
+            «Перезапустить»/«Остановить» управляют systemd-сервисом и требуют пароль дашборда;
+            «Whitelist» открывает список разрешённых команд. «Правки подписаны» означает, что
+            на хосте есть ключ и whitelist можно менять из интерфейса.
+          </p>
+        </HelpNote>
         {!status ? (
           <p className="text-sm text-text-muted">Загрузка…</p>
         ) : (
@@ -427,6 +475,16 @@ export default function OnboardingClient() {
           </Button>
         }
       >
+        <HelpNote>
+          <p>
+            Read-only проверка того, что на хосте установлено и доступно: node, python3,
+            docker, compose и systemd --user.
+          </p>
+          <p>
+            Если пункт показывает «нет», соответствующие hostrunner-команды (docker-инструменты,
+            e2e, php-тесты, управление демоном) не смогут запуститься, пока не установишь это на хосте.
+          </p>
+        </HelpNote>
         {!preflight ? (
           <p className="text-sm text-text-muted">Ещё не запускалось.</p>
         ) : (
@@ -462,6 +520,17 @@ export default function OnboardingClient() {
           </Button>
         }
       >
+        <HelpNote>
+          <p>
+            Headroom — локальный прокси, который сжимает контекст запросов к REST-моделям
+            (ACP-агенты идут мимо него), экономя токены.
+          </p>
+          <p>
+            Здесь видны статус «запущен/установлен», версия, URL и extras (
+            <code className="font-mono">code</code>, <code className="font-mono">ml</code>). «Старт»/«Стоп»
+            управляют локальным процессом; тонкие настройки (уровень сжатия, автостарт) — на странице Token Saver.
+          </p>
+        </HelpNote>
         {!headroom ? (
           <p className="text-sm text-text-muted">Загрузка…</p>
         ) : headroom.error ? (
@@ -509,6 +578,17 @@ export default function OnboardingClient() {
           </Button>
         }
       >
+        <HelpNote>
+          <p>
+            ACP-агенты (Codex, OpenCode, Koda, Cursor, …) запускаются как локальные процессы
+            и общаются по протоколу ACP; это не API-провайдеры.
+          </p>
+          <p>
+            Строка показывает, установлен ли бинарь, включён ли агент, сколько моделей опубликовано
+            и какой у него proxy. «Адаптер» ставит недостающий bridge-пакет, «Каталог» перечитывает
+            модели из самого агента, «Настроить» открывает карточку провайдера со всеми правками.
+          </p>
+        </HelpNote>
         {!Array.isArray(acpAgents) ? (
           <p className="text-sm text-text-muted">{acpAgents?.error || "Загрузка…"}</p>
         ) : acpAgents.length === 0 ? (
@@ -563,6 +643,17 @@ export default function OnboardingClient() {
           </Button>
         }
       >
+        <HelpNote>
+          <p>
+            VPN-канал определяет сетевой namespace контейнера: <code className="font-mono">gluetun</code>{" "}
+            (OpenVPN) или <code className="font-mono">singbox</code> (Hiddify). Весь исходящий трафик
+            приложения идёт через выбранный туннель.
+          </p>
+          <p>
+            Переключение пересоздаёт VPN-контейнеры и контейнер acp-agenter — текущий запрос оборвётся,
+            поэтому кнопки требуют пароль. «Обновить» просто читает состояние туннеля.
+          </p>
+        </HelpNote>
         <div className="space-y-3">
           <div className="text-sm text-text-muted">
             {vpn?.raw ? (
@@ -607,6 +698,16 @@ export default function OnboardingClient() {
           </Button>
         }
       >
+        <HelpNote>
+          <p>
+            Узкий набор docker-команд через hostrunner: список контейнеров, статус compose-стека,
+            логи контейнера и перезапуск сервиса. Произвольный exec недоступен осознанно.
+          </p>
+          <p>
+            Перезапуск сервиса меняет состояние хоста, поэтому требует пароль дашборда.
+            Результат любой команды появляется в панели «Задача» ниже.
+          </p>
+        </HelpNote>
         <div className="space-y-3">
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" onClick={() => requestAction("docker_ps")} disabled={busy}>
