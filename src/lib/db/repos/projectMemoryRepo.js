@@ -391,6 +391,68 @@ export async function updateMemoryStatus(id, status) {
   return getMemory(id);
 }
 
+/**
+ * Correct a card in place instead of remembering a near-duplicate.
+ *
+ * Only the given fields change; `mode: "append"` adds to the content rather
+ * than replacing it. A correction is a new revision (the FTS row follows the
+ * new text and the stale vector is dropped so the next write re-embeds it), but
+ * it keeps the card's identity, scope and provenance.
+ */
+export async function correctMemory({ id, title, content, kind, status, meta, mode = "replace", } = {}) {
+  const numericId = Number(id);
+  if (!Number.isInteger(numericId) || numericId <= 0) {
+    throw new Error("correctMemory requires a numeric id");
+  }
+  const db = await getAdapter();
+  const existing = db.get("SELECT * FROM projectMemory WHERE id = ?", [numericId]);
+  if (!existing) throw new Error(`memory ${numericId} not found`);
+
+  const sets = [];
+  const params = [];
+  const ts = now();
+  if (typeof title === "string") {
+    sets.push("title = ?");
+    params.push(redactSecrets(title));
+  }
+  if (typeof content === "string" && content.trim()) {
+    const clean = redactSecrets(content);
+    sets.push("content = ?");
+    params.push(mode === "append" ? `${existing.content}\n\n${clean}` : clean);
+  }
+  if (typeof kind === "string" && kind.trim()) {
+    sets.push("kind = ?");
+    params.push(kind.trim());
+  }
+  if (typeof status === "string" && status.trim()) {
+    sets.push("status = ?");
+    params.push(status.trim());
+  }
+  if (meta !== undefined) {
+    sets.push("meta = ?");
+    params.push(meta == null ? null : redactSecrets(typeof meta === "string" ? meta : stringifyJson(meta)));
+  }
+  if (!sets.length) {
+    throw new Error("correctMemory needs at least one of: title, content, kind, status, meta");
+  }
+
+  // A corrected card is a new revision; its old vector no longer describes it.
+  sets.push("revision = COALESCE(revision, 0) + 1", "updatedAt = ?",
+    "embedding = NULL", "embeddingModel = NULL", "embeddedAt = NULL");
+  params.push(ts, numericId);
+  db.run(`UPDATE projectMemory SET ${sets.join(", ")} WHERE id = ?`, params);
+
+  const updated = db.get("SELECT * FROM projectMemory WHERE id = ?", [numericId]);
+  if (await ensureFts(db)) {
+    db.run("DELETE FROM projectMemoryFts WHERE rowid = ?", [numericId]);
+    db.run("INSERT INTO projectMemoryFts(rowid, project_root, title, content) VALUES (?,?,?,?)",
+      [numericId, updated.projectRoot, updated.title || "", updated.content]);
+  }
+  recordMemoryEvent("corrections");
+  embedMemoryRow(numericId, updated.title ? `${updated.title}\n${updated.content}` : updated.content).catch(() => {});
+  return rowToMemory(updated);
+}
+
 export async function removeMemory(id) {
   const db = await getAdapter();
   db.run("DELETE FROM projectMemory WHERE id = ?", [id]);

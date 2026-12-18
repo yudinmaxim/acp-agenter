@@ -59,6 +59,34 @@ describe("projectMemoryRepo", () => {
     expect(lexicalOnly.map((m) => m.id)).toEqual([lexical.id]);
   });
 
+  it("corrects a card in place instead of duplicating it", async () => {
+    const root = "/tmp/correct-project";
+    const { id } = await repo.addMemory({ projectRoot: root, kind: "note", title: "old title", content: "alpha old body" });
+    const corrected = await repo.correctMemory({ id, title: "new title", content: "beta new body" });
+    expect(corrected.id).toBe(id);
+    expect(corrected.revision).toBe(1);
+    expect(corrected.title).toBe("new title");
+    expect((await repo.getMemory(id)).content).toBe("beta new body");
+    // The FTS row follows the correction: new text found, old text gone.
+    expect((await repo.searchMemory({ projectRoot: root, q: "beta" })).map((m) => m.id)).toContain(id);
+    expect((await repo.searchMemory({ projectRoot: root, q: "alpha" })).map((m) => m.id)).not.toContain(id);
+  });
+
+  it("appends to a card and rejects empty or unknown corrections", async () => {
+    const { id } = await repo.addMemory({ projectRoot: "/tmp/correct-project", content: "first part" });
+    const appended = await repo.correctMemory({ id, content: "second part", mode: "append" });
+    expect(appended.content).toBe("first part\n\nsecond part");
+    await expect(repo.correctMemory({ id })).rejects.toThrow(/at least one/);
+    await expect(repo.correctMemory({ id: 999999, content: "x" })).rejects.toThrow(/not found/);
+  });
+
+  it("redacts secrets in a correction", async () => {
+    const { id } = await repo.addMemory({ projectRoot: "/tmp/correct-project", content: "safe" });
+    const corrected = await repo.correctMemory({ id, content: "token sk-TESTSECRET999999999 here" });
+    expect(corrected.content).not.toContain("sk-TESTSECRET999999999");
+    expect(corrected.content).toContain("[redacted:token]");
+  });
+
   it("redacts secrets on write", async () => {
     const secret = "sk-TESTSECRET999999999";
     await repo.addMemory({ projectRoot: ROOT, content: `token is ${secret} ok` });

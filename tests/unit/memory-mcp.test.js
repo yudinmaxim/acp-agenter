@@ -49,10 +49,10 @@ describe("memory MCP JSON-RPC core", () => {
     expect(res).toBeNull();
   });
 
-  it("tools/list exposes search/remember/digest", async () => {
+  it("tools/list exposes search/remember/correct/digest", async () => {
     const res = await mcp.handleMemoryMcpPayload(rpc(2, "tools/list"));
     const names = res.result.tools.map((t) => t.name);
-    expect(names).toEqual(["memory_search", "memory_remember", "memory_digest"]);
+    expect(names).toEqual(["memory_search", "memory_remember", "memory_correct", "memory_digest"]);
     expect(res.result.tools[0].inputSchema.required).toContain("query");
     const remember = res.result.tools.find((t) => t.name === "memory_remember");
     expect(remember.inputSchema.properties.kind.enum).toContain("structure");
@@ -85,8 +85,23 @@ describe("memory MCP JSON-RPC core", () => {
     expect(row.content).toContain("Why: FTS + transactions");
   });
 
-  it("remember → search roundtrip uses projectFallback", async () => {
-    await mcp.handleMemoryMcpPayload(rpc(3, "tools/call", {
+  it("memory_correct edits a card in place", async () => {
+    const created = await mcp.handleMemoryMcpPayload(rpc(21, "tools/call", {
+      name: "memory_remember",
+      arguments: { title: "dup", content: "first version" },
+    }), { projectFallback: PROJ });
+    const { id } = JSON.parse(created.result.content[0].text);
+    const res = await mcp.handleMemoryMcpPayload(rpc(22, "tools/call", {
+      name: "memory_correct",
+      arguments: { id, content: "second version", append: true },
+    }));
+    expect(res.result.isError).toBe(false);
+    const payload = JSON.parse(res.result.content[0].text);
+    expect(payload).toMatchObject({ ok: true, id, revision: 1 });
+    expect((await repo.getMemory(id)).content).toBe("first version\n\nsecond version");
+  });
+
+  it("remember → search roundtrip uses projectFallback", async () => {    await mcp.handleMemoryMcpPayload(rpc(3, "tools/call", {
       name: "memory_remember",
       arguments: { title: "deploy port", content: "staging deploys go to port 8443" },
     }), { projectFallback: PROJ });

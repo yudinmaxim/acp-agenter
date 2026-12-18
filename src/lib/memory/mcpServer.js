@@ -10,7 +10,7 @@
 // query param baked into the mcpServers URL at session/new time — which is
 // the Zed session cwd and therefore the right default.
 
-import { searchMemory, addMemory, digestMemory } from "../db/repos/projectMemoryRepo.js";
+import { searchMemory, addMemory, digestMemory, correctMemory } from "../db/repos/projectMemoryRepo.js";
 import { recordMemoryEvent } from "./metrics.js";
 import {
   PROJECT_MEMORY_KINDS,
@@ -92,6 +92,24 @@ const TOOLS = [
     },
   },
   {
+    name: "memory_correct",
+    description:
+      "Correct an existing memory card in place instead of storing a near-duplicate: pass the id from memory_search and the fields to change. " +
+      "append=true adds to the content instead of replacing it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "number", description: "Memory id (from memory_search results)." },
+        title: { type: "string", description: "New short label." },
+        content: { type: "string", description: "New body (or the text to append)." },
+        kind: { type: "string", enum: [...REMEMBER_KINDS], description: "Re-classify the card." },
+        status: { type: "string", description: "Lifecycle status, e.g. active or archived." },
+        append: { type: "boolean", description: "Append content to the existing card instead of replacing it." },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "memory_digest",
     description:
       "Return the compact project-memory digest: curated project facts plus the most recent work turns from earlier sessions in this project.",
@@ -117,6 +135,7 @@ const TOOL_EVENTS = {
   memory_search: "mcpSearch",
   memory_remember: "mcpRemember",
   memory_digest: "mcpDigest",
+  memory_correct: "mcpCorrect",
 };
 
 async function callTool(name, args = {}, projectFallback) {
@@ -184,6 +203,20 @@ async function callTool(name, args = {}, projectFallback) {
         source: "agent",
       });
       return jsonResult({ ok: true, id, kind, project, ...(meta ? { meta } : {}) });
+    }
+
+    if (name === "memory_correct") {
+      const id = Number(args.id);
+      if (!Number.isInteger(id) || id <= 0) return textResult("memory_correct requires a numeric 'id'", true);
+      const row = await correctMemory({
+        id,
+        title: args.title,
+        content: args.content,
+        kind: args.kind,
+        status: args.status,
+        mode: args.append ? "append" : "replace",
+      });
+      return jsonResult({ ok: true, id: row.id, revision: row.revision, kind: row.kind, status: row.status, title: row.title });
     }
 
     if (name === "memory_digest") {

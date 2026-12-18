@@ -38,9 +38,11 @@ export const MEMORY_EVENTS = Object.freeze([
   "mcpSearch",
   "mcpRemember",
   "mcpDigest",
+  "mcpCorrect",
   // writes
   "writes",
   "turnsHarvested",
+  "corrections",
 ]);
 
 const EVENT_SET = new Set(MEMORY_EVENTS);

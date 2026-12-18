@@ -401,7 +401,9 @@ export default function MemoryClient() {
     ["MCP search", totals.mcpSearch],
     ["MCP remember", totals.mcpRemember],
     ["MCP digest", totals.mcpDigest],
+    ["MCP correct", totals.mcpCorrect],
     ["Записей в память", totals.writes],
+    ["Коррекций", totals.corrections],
     ["Ходов сохранено", totals.turnsHarvested],
   ];
 
