@@ -424,10 +424,16 @@ export default function HostRunnerClient() {
     setFormError("");
     try {
       const tools = { ...(config.tools || {}) };
-      const base = String(req.tool || "approved").replace(/[^A-Za-z0-9_.-]/g, "_") || "approved";
-      let name = `${base}_approved`;
-      let suffix = 2;
-      while (tools[name]) name = `${base}_approved_${suffix++}`;
+      // The name is the address the agent calls, so it must stay the one from
+      // the request: a renamed entry (`…_approved`) is a command nobody can
+      // reach. A collision is reported instead of silently overwriting.
+      const name = String(req.tool || "").trim();
+      if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(name)) {
+        throw new Error("Имя инструмента нельзя сохранить как команду — задайте её вручную в разделе «Команды».");
+      }
+      if (tools[name]) {
+        throw new Error(`Команда «${name}» уже есть в whitelist. Отредактируйте её в разделе «Команды» или отзовите одобрение.`);
+      }
       tools[name] = {
         description: `Скопировано из одобренного запроса${record.approvedAt ? ` ${record.approvedAt}` : ""}`,
         argv,
