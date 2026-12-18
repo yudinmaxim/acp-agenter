@@ -311,6 +311,12 @@ memory.embeddingModel        = ""            # для 3.2, независим о
 - **Латентность**: p50/p95 добавки pre-prompt (цель <500ms для C3, <4s timeout для C4).
 - **Качество digest**: ручная оценка — не устарел ли, нет ли дублей.
 - **Стоимость**: tokens/день на coordinatorModel vs выигрыш в токенах рабочего агента.
+- **Счётчики эффективности (реализуется)**: события памяти пишутся в kv-scope
+  `memoryMetrics` (итоги + суточные бакеты, окно 30 дней): поиски (FTS/LIKE/
+  semantic), пустые результаты, доля vector/hybrid, инъекции `[Relevant memory]`
+  и fallback по дедлайну, cache-hit, вызовы MCP `memory_search`/`memory_remember`/
+  `memory_digest`, записи по source. Читаются через `GET /api/project-memory/metrics`
+  и показываются карточкой «Эффективность памяти» на `/dashboard/memory`.
 
 ## 7. Риски
 

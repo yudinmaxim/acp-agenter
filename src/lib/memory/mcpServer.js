@@ -11,6 +11,7 @@
 // the Zed session cwd and therefore the right default.
 
 import { searchMemory, addMemory, digestMemory } from "../db/repos/projectMemoryRepo.js";
+import { recordMemoryEvent } from "./metrics.js";
 import {
   PROJECT_MEMORY_KINDS,
   DECISION_STATUSES,
@@ -112,7 +113,15 @@ function textField(value) {
   return typeof value === "string" && value.trim() ? value.trim() : "";
 }
 
+const TOOL_EVENTS = {
+  memory_search: "mcpSearch",
+  memory_remember: "mcpRemember",
+  memory_digest: "mcpDigest",
+};
+
 async function callTool(name, args = {}, projectFallback) {
+  const event = TOOL_EVENTS[name];
+  if (event) recordMemoryEvent(event);
   try {
     if (name === "memory_search") {
       const q = typeof args.query === "string" ? args.query.trim() : "";

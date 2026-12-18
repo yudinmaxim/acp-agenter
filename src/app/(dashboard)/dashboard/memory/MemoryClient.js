@@ -86,6 +86,9 @@ export default function MemoryClient() {
   const [memoryTopK, setMemoryTopK] = useState("3");
   const [memoryMaxChars, setMemoryMaxChars] = useState("1200");
   const [memoryRecallTimeout, setMemoryRecallTimeout] = useState("3000");
+  const [metrics, setMetrics] = useState(null);
+  const [metricsRefresh, setMetricsRefresh] = useState(0);
+  const [metricsBusy, setMetricsBusy] = useState(false);
 
   // Semantic-search card: the saved model comes from settings, the counters
   // from the embed route for the selected project. Advisory only — a failed
@@ -120,6 +123,23 @@ export default function MemoryClient() {
       cancelled = true;
     };
   }, [project, embeddingRefresh]);
+
+  // Effectiveness counters. Advisory: a failed read leaves the card hidden.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/project-memory/metrics", { cache: "no-store" });
+        const data = res.ok ? await res.json() : null;
+        if (!cancelled && data) setMetrics(data);
+      } catch {
+        /* counters are advisory */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [metricsRefresh]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query.trim()), 300);
@@ -359,6 +379,32 @@ export default function MemoryClient() {
     }
   };
 
+  const resetMetrics = async () => {
+    setMetricsBusy(true);
+    try {
+      await fetch("/api/project-memory/metrics", { method: "DELETE" });
+      setMetricsRefresh((v) => v + 1);
+    } finally {
+      setMetricsBusy(false);
+    }
+  };
+
+  const totals = metrics?.totals || {};
+  const metricCells = [
+    ["Поисков памяти", totals.searchCalls],
+    ["Пустых результатов", totals.searchEmpty],
+    ["Semantic-запросов", totals.searchSemantic],
+    ["Hybrid-мерджей", totals.hybridMerges],
+    ["[Relevant memory]", totals.relevantInjected],
+    ["Fallback по дедлайну", totals.relevantFallbacks],
+    ["Кэш-хитов recall", totals.relevantCacheHits],
+    ["MCP search", totals.mcpSearch],
+    ["MCP remember", totals.mcpRemember],
+    ["MCP digest", totals.mcpDigest],
+    ["Записей в память", totals.writes],
+    ["Ходов сохранено", totals.turnsHarvested],
+  ];
+
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
       <div>
@@ -477,6 +523,53 @@ export default function MemoryClient() {
           агента отдельным блоком <code className="font-mono">[Relevant memory]</code>{" "}
           (нужна embedding-модель; выключено — блок не добавляется).
         </p>
+      </Card>
+
+      <Card
+        title="Эффективность памяти"
+        subtitle="Счётчики событий памяти: поиски, semantic/hybrid, инъекции, MCP-вызовы, записи."
+        action={
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="refresh"
+              onClick={() => setMetricsRefresh((v) => v + 1)}
+              disabled={metricsBusy}
+            >
+              Обновить
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="restart_alt"
+              onClick={resetMetrics}
+              loading={metricsBusy}
+            >
+              Сбросить
+            </Button>
+          </div>
+        }
+      >
+        {metrics ? (
+          <>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+              {metricCells.map(([label, value]) => (
+                <div key={label} className="rounded-lg bg-surface-2 px-3 py-2">
+                  <div className="text-lg font-semibold tabular-nums text-text-main">{Number(value) || 0}</div>
+                  <div className="text-xs text-text-muted">{label}</div>
+                </div>
+              ))}
+            </div>
+            {metrics.lastAt && (
+              <p className="mt-2 text-xs text-text-muted">
+                Последнее событие: {new Date(metrics.lastAt).toLocaleString()}
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-sm text-text-muted">Загрузка…</p>
+        )}
       </Card>
 
       {error && (

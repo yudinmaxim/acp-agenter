@@ -15,6 +15,7 @@ import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 import { redactSecrets } from "../../secretRedaction.js";
 import { isLowValuePrompt, isLowValueTurnRow } from "../../memory/turnFilter.js";
 import { floatsToBlob, mergeHybridResults, rankBySimilarity } from "../../memory/embeddingMath.js";
+import { recordMemoryEvent } from "../../memory/metrics.js";
 
 const SCOPES = new Set(["project", "thread"]);
 const FTS_MIN_TOKEN = 3;
@@ -141,6 +142,7 @@ export async function addMemory({
   // Advisory, not awaited: the row is already stored and lexically searchable,
   // and the turn must not wait on a provider call (degradation matrix).
   embedMemoryRow(id, cleanTitle ? `${cleanTitle}\n${cleanContent}` : cleanContent).catch(() => {});
+  recordMemoryEvent("writes");
   return { id };
 }
 
@@ -155,7 +157,7 @@ export async function addTurnMemory({ zedSessionId, projectRoot, provider, userT
   // "кидай коммит"): they pollute recent-work memory without adding facts.
   if (!user || isLowValuePrompt(user)) return null;
   const content = `User: ${user}\nAssistant: ${assistant}`;
-  return addMemory({
+  const result = await addMemory({
     projectRoot,
     zedSessionId,
     scope: "thread",
@@ -166,6 +168,8 @@ export async function addTurnMemory({ zedSessionId, projectRoot, provider, userT
     sourceRef: `${zedSessionId}:${historyIndex}`,
     status: "active",
   });
+  recordMemoryEvent("turnsHarvested");
+  return result;
 }
 
 function buildMatchQuery(q) {
@@ -243,8 +247,11 @@ export async function searchMemory({ projectRoot, q, scope = null, kinds = null,
   const vector = semantic
     ? await vectorSearch({ db, q, where, params, limit: lim, queryEmbedding })
     : null;
-  if (!vector?.length) return lexical;
-  return mergeHybridResults(lexical, vector, lim);
+  const merged = vector?.length ? mergeHybridResults(lexical, vector, lim) : lexical;
+  recordMemoryEvent("searchCalls");
+  if (!merged.length) recordMemoryEvent("searchEmpty");
+  recordMemoryEvent(vector?.length ? "hybridMerges" : "searchLexical");
+  return merged;
 }
 
 /**
@@ -264,6 +271,7 @@ async function vectorSearch({ db, q, where, params, limit, queryEmbedding }) {
     }
     if (!query?.length) return null;
 
+    recordMemoryEvent("searchSemantic");
     const modelFilter = model && !queryEmbedding ? " AND embeddingModel = ?" : "";
     const rows = db.all(
       `SELECT * FROM projectMemory WHERE ${where} AND embedding IS NOT NULL${modelFilter}
