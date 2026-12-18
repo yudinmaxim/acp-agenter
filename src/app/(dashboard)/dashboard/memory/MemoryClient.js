@@ -698,6 +698,11 @@ export default function MemoryClient() {
                           {row.source}
                         </Badge>
                       )}
+                      {Number(row.revision) > 0 && (
+                        <Badge variant="info" size="sm">
+                          rev {row.revision}
+                        </Badge>
+                      )}
                       {decisionStatus && (
                         <Badge variant={DECISION_VARIANTS[decisionStatus] || "default"} size="sm">
                           {decisionStatus}

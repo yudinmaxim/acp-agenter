@@ -16,6 +16,7 @@ import { redactSecrets } from "../../secretRedaction.js";
 import { isLowValuePrompt, isLowValueTurnRow } from "../../memory/turnFilter.js";
 import { floatsToBlob, mergeHybridResults, rankBySimilarity } from "../../memory/embeddingMath.js";
 import { recordMemoryEvent } from "../../memory/metrics.js";
+import { readProvenance, stampProvenance } from "../../memory/provenance.js";
 
 const SCOPES = new Set(["project", "thread"]);
 const FTS_MIN_TOKEN = 3;
@@ -108,8 +109,17 @@ export async function addMemory({
     : redactSecrets(typeof meta === "string" ? meta : stringifyJson(meta));
 
   const existing = sourceRef
-    ? db.get("SELECT id FROM projectMemory WHERE sourceRef = ?", [sourceRef])
+    ? db.get("SELECT id, meta, title, content, revision, source, sourceRef FROM projectMemory WHERE sourceRef = ?", [sourceRef])
     : null;
+  // Provenance rides in meta: the hash of what the card says now, the hash it
+  // replaced, and the origin. Kept on the same write as the content.
+  const stampedMeta = stringifyJson(stampProvenance(parseJson(cleanMeta, null), {
+    source,
+    sourceRef,
+    title: cleanTitle,
+    content: cleanContent,
+    previousHash: existing ? readProvenance({ ...existing, meta: parseJson(existing.meta, null) }).contentHash : null,
+  }));
   let id;
   if (existing) {
     id = existing.id;
@@ -117,7 +127,7 @@ export async function addMemory({
       `UPDATE projectMemory SET zedSessionId=?, scope=?, kind=?, title=?, content=?, meta=?, source=?,
        status=?, revision=?, validFrom=?, validTo=?, updatedAt=?,
        embedding=NULL, embeddingModel=NULL, embeddedAt=NULL WHERE id=?`,
-      [zedSessionId, SCOPES.has(scope) ? scope : "project", kind, cleanTitle, cleanContent, cleanMeta,
+      [zedSessionId, SCOPES.has(scope) ? scope : "project", kind, cleanTitle, cleanContent, stampedMeta,
        source, status, revision, validFrom, validTo, ts, id],
     );
   } else {
@@ -126,7 +136,7 @@ export async function addMemory({
         sourceRef, status, revision, validFrom, validTo, createdAt, updatedAt)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [projectRoot, zedSessionId, SCOPES.has(scope) ? scope : "project", kind, cleanTitle,
-       cleanContent, cleanMeta, source, sourceRef, status, revision, validFrom, validTo, ts, ts],
+       cleanContent, stampedMeta, source, sourceRef, status, revision, validFrom, validTo, ts, ts],
     );
     id = r.lastInsertRowid;
   }
@@ -443,6 +453,17 @@ export async function correctMemory({ id, title, content, kind, status, meta, mo
   db.run(`UPDATE projectMemory SET ${sets.join(", ")} WHERE id = ?`, params);
 
   const updated = db.get("SELECT * FROM projectMemory WHERE id = ?", [numericId]);
+  // Stamp the new version after the edit: hash of the new text, the hash it
+  // replaced, and the origin (kept from the card, this is an edit not a fork).
+  const stampedMeta = stampProvenance(parseJson(updated.meta, null), {
+    source: updated.source,
+    sourceRef: updated.sourceRef,
+    title: updated.title || "",
+    content: updated.content || "",
+    previousHash: readProvenance(rowToMemory(existing)).contentHash,
+  });
+  updated.meta = stringifyJson(stampedMeta);
+  db.run("UPDATE projectMemory SET meta = ? WHERE id = ?", [updated.meta, numericId]);
   if (await ensureFts(db)) {
     db.run("DELETE FROM projectMemoryFts WHERE rowid = ?", [numericId]);
     db.run("INSERT INTO projectMemoryFts(rowid, project_root, title, content) VALUES (?,?,?,?)",

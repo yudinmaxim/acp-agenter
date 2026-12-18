@@ -62,10 +62,16 @@ describe("projectMemoryRepo", () => {
   it("corrects a card in place instead of duplicating it", async () => {
     const root = "/tmp/correct-project";
     const { id } = await repo.addMemory({ projectRoot: root, kind: "note", title: "old title", content: "alpha old body" });
+    const original = await repo.getMemory(id);
+    expect(original.meta?.contentHash).toBeTruthy();
     const corrected = await repo.correctMemory({ id, title: "new title", content: "beta new body" });
     expect(corrected.id).toBe(id);
     expect(corrected.revision).toBe(1);
     expect(corrected.title).toBe("new title");
+    // Provenance: a new hash that points at the version it replaced.
+    expect(corrected.meta.supersedes).toBe(original.meta.contentHash);
+    expect(corrected.meta.contentHash).not.toBe(original.meta.contentHash);
+    expect(corrected.meta.provenance?.updatedAt).toBeTruthy();
     expect((await repo.getMemory(id)).content).toBe("beta new body");
     // The FTS row follows the correction: new text found, old text gone.
     expect((await repo.searchMemory({ projectRoot: root, q: "beta" })).map((m) => m.id)).toContain(id);
