@@ -188,7 +188,7 @@ function buildMatchQuery(q) {
  * semantic top-K is merged in front of the lexical hits. Any embedding failure
  * silently degrades to the lexical result.
  */
-export async function searchMemory({ projectRoot, q, scope = null, kinds = null, status = null, limit = 10, queryEmbedding = null } = {}) {
+export async function searchMemory({ projectRoot, q, scope = null, kinds = null, status = null, limit = 10, queryEmbedding = null, semantic = true } = {}) {
   const db = await getAdapter();
   const lim = Math.min(Math.max(1, Number(limit) || 10), 50);
   const filters = ["projectRoot = ?"];
@@ -240,7 +240,9 @@ export async function searchMemory({ projectRoot, q, scope = null, kinds = null,
     lexical = rows.map(rowToMemory);
   }
 
-  const vector = await vectorSearch({ db, q, where, params, limit: lim, queryEmbedding });
+  const vector = semantic
+    ? await vectorSearch({ db, q, where, params, limit: lim, queryEmbedding })
+    : null;
   if (!vector?.length) return lexical;
   return mergeHybridResults(lexical, vector, lim);
 }

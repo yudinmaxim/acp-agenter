@@ -53,6 +53,10 @@ describe("projectMemoryRepo", () => {
     expect(r[0].id).toBe(semantic.id);
     expect(r[0].match).toBe("vector");
     expect(r.find((m) => m.id === lexical.id)?.match).toBe("lexical");
+    // The deadline fallback path: semantic off ignores the vector and returns
+    // exactly the lexical answer.
+    const lexicalOnly = await repo.searchMemory({ projectRoot: root, q: "css", queryEmbedding: [1, 0], semantic: false, limit: 10 });
+    expect(lexicalOnly.map((m) => m.id)).toEqual([lexical.id]);
   });
 
   it("redacts secrets on write", async () => {

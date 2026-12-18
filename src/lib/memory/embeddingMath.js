@@ -86,6 +86,22 @@ export function rankBySimilarity(query, rows, limit = 10) {
 }
 
 /**
+ * Resolve with the promise's value, or with `fallback` after `ms`.
+ *
+ * The losing promise is not cancelled: callers use this to bound latency, not
+ * to abort work, and an abandoned fetch settles on its own connect timeout.
+ */
+export function withDeadline(promise, ms, fallback = null) {
+  if (!Number.isFinite(ms) || ms <= 0) return promise;
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms);
+    timer.unref?.();
+  });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
+
+/**
  * Merge semantic and lexical hits into one list.
  *
  * Vector hits come first (they answer the meaning of the query), lexical hits

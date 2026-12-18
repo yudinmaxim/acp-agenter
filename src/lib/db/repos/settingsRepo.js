@@ -85,6 +85,9 @@ const DEFAULT_SETTINGS = {
   memoryRelevantInject: true,
   memorySearchTopK: 3,
   memoryRelevantMaxChars: 1200,
+  // Hard deadline for the pre-prompt recall (embedding provider may be slow);
+  // on timeout the block is built from FTS candidates instead.
+  memoryRecallTimeoutMs: 3000,
 };
 
 async function readRaw() {

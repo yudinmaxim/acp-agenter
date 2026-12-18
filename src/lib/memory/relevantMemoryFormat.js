@@ -14,6 +14,9 @@ export const MAX_CARD_CHARS = 400;
 export const RELEVANT_LIMITS = Object.freeze({
   topK: { min: 1, max: 10, fallback: 3 },
   maxChars: { min: 200, max: 4000, fallback: 1200 },
+  // The recall runs before every prompt; past a few seconds the turn is better
+  // served by the lexical fallback than by waiting for the embedding provider.
+  recallTimeoutMs: { min: 250, max: 3000, fallback: 3000 },
 });
 
 export function clampSetting(value, { min, max, fallback }) {

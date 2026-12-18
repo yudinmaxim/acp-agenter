@@ -66,5 +66,8 @@ describe("cache key and setting bounds", () => {
     expect(clampSetting("4", RELEVANT_LIMITS.topK)).toBe(4);
     expect(clampSetting(undefined, RELEVANT_LIMITS.topK)).toBe(3);
     expect(clampSetting("junk", RELEVANT_LIMITS.maxChars)).toBe(1200);
+    // Recall deadline is capped at 3s: it sits in front of every prompt.
+    expect(clampSetting(10, RELEVANT_LIMITS.recallTimeoutMs)).toBe(250);
+    expect(clampSetting(99999, RELEVANT_LIMITS.recallTimeoutMs)).toBe(3000);
   });
 });

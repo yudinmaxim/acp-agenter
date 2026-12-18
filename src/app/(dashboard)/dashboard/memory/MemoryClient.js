@@ -85,6 +85,7 @@ export default function MemoryClient() {
   const [memoryInject, setMemoryInject] = useState(true);
   const [memoryTopK, setMemoryTopK] = useState("3");
   const [memoryMaxChars, setMemoryMaxChars] = useState("1200");
+  const [memoryRecallTimeout, setMemoryRecallTimeout] = useState("3000");
 
   // Semantic-search card: the saved model comes from settings, the counters
   // from the embed route for the selected project. Advisory only — a failed
@@ -108,6 +109,7 @@ export default function MemoryClient() {
           setMemoryInject(settings.memoryRelevantInject !== false);
           setMemoryTopK(String(settings.memorySearchTopK ?? 3));
           setMemoryMaxChars(String(settings.memoryRelevantMaxChars ?? 1200));
+          setMemoryRecallTimeout(String(settings.memoryRecallTimeoutMs ?? 3000));
         }
         if (status) setEmbeddingStatus(status);
       } catch {
@@ -324,6 +326,7 @@ export default function MemoryClient() {
           memoryRelevantInject: memoryInject,
           memorySearchTopK: Number(memoryTopK) || 3,
           memoryRelevantMaxChars: Number(memoryMaxChars) || 1200,
+          memoryRecallTimeoutMs: Number(memoryRecallTimeout) || 3000,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -461,6 +464,9 @@ export default function MemoryClient() {
           </div>
           <div className="w-36">
             <Input label="Лимит символов" value={memoryMaxChars} onChange={(e) => setMemoryMaxChars(e?.target?.value ?? e)} />
+          </div>
+          <div className="w-40">
+            <Input label="Recall timeout, мс" value={memoryRecallTimeout} onChange={(e) => setMemoryRecallTimeout(e?.target?.value ?? e)} />
           </div>
         </div>
         <p className="mt-2 text-xs text-text-muted">

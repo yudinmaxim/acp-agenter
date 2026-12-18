@@ -12,6 +12,7 @@ import {
   floatsToBlob,
   mergeHybridResults,
   rankBySimilarity,
+  withDeadline,
 } from "@/lib/memory/embeddingMath";
 
 describe("float32 blobs", () => {
@@ -65,6 +66,17 @@ describe("ranking stored vectors", () => {
   it("skips rows of another dimension and honours the limit", () => {
     const ranked = rankBySimilarity([1, 0], [row(1, [1, 0, 0]), row(2, [0.9, 0.1]), row(3, [1, 0])], 1);
     expect(ranked.map((r) => r.id)).toEqual([3]);
+  });
+});
+
+describe("deadline for the pre-prompt recall", () => {
+  it("resolves with the fallback when the work outlives the deadline", async () => {
+    const hang = new Promise(() => {});
+    await expect(withDeadline(hang, 20, "fallback")).resolves.toBe("fallback");
+  });
+
+  it("keeps the real value when it arrives in time", async () => {
+    await expect(withDeadline(Promise.resolve("value"), 1000, "fallback")).resolves.toBe("value");
   });
 });
 
