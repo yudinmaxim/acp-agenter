@@ -377,6 +377,83 @@ export default function HostRunnerClient() {
     }
   };
 
+  // Re-save an existing approval with the edited argv (same exact fingerprint).
+  const saveApproval = async (req, password) => approve(req, password);
+
+  // Remove an approval: the exact call is rejected again and the request
+  // returns to the pending list.
+  const revokeApproval = async (req, password) => {
+    if (!config) return;
+    setApproving(req.fingerprint);
+    setFormError("");
+    try {
+      const approvedRequests = { ...(config.approvedRequests || {}) };
+      delete approvedRequests[req.fingerprint];
+      const res = await fetch("/api/host-runner/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ config: { ...config, approvedRequests }, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Не удалось отозвать одобрение");
+      setConfig(data.config);
+      setConfigPath(data.configPath || configPath);
+      setWritable(Boolean(data.writable));
+      setAuthConfigured(Boolean(data.authConfigured));
+      notify.success("Одобрение отозвано");
+      setRefreshKey((k) => k + 1);
+    } catch (error) {
+      setFormError(error.message);
+    } finally {
+      setApproving("");
+    }
+  };
+
+  // Copy an approved exact command into the editable whitelist. The approval
+  // itself stays: a retry of the same fingerprint must keep working, while the
+  // tool entry is what the operator edits like any other command.
+  const promoteApproval = async (req, password) => {
+    if (!config) return;
+    const record = config.approvedRequests?.[req.fingerprint];
+    const argv = Array.isArray(record?.argv) ? record.argv : [];
+    if (!argv.length) {
+      setFormError("У одобренного запроса нет сохранённой команды.");
+      return;
+    }
+    setApproving(req.fingerprint);
+    setFormError("");
+    try {
+      const tools = { ...(config.tools || {}) };
+      const base = String(req.tool || "approved").replace(/[^A-Za-z0-9_.-]/g, "_") || "approved";
+      let name = `${base}_approved`;
+      let suffix = 2;
+      while (tools[name]) name = `${base}_approved_${suffix++}`;
+      tools[name] = {
+        description: `Скопировано из одобренного запроса${record.approvedAt ? ` ${record.approvedAt}` : ""}`,
+        argv,
+        allowArgs: false,
+        allowedCwd: req.cwd ? [req.cwd] : [],
+        timeoutMs: config.defaultTimeoutMs,
+      };
+      const res = await fetch("/api/host-runner/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ config: { ...config, tools }, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Не удалось сохранить команду");
+      setConfig(data.config);
+      setConfigPath(data.configPath || configPath);
+      setWritable(Boolean(data.writable));
+      setAuthConfigured(Boolean(data.authConfigured));
+      notify.success(`Команда ${name} добавлена в whitelist`);
+    } catch (error) {
+      setFormError(error.message);
+    } finally {
+      setApproving("");
+    }
+  };
+
   const query = search.trim().toLowerCase();
   // Keep typing responsive: filtering a long list is deferred, and memoised so
   // unrelated state changes (modal, toggles) don't recompute it.
@@ -485,7 +562,8 @@ export default function HostRunnerClient() {
                   <p className="mt-2 text-[10px] text-text-muted">
                     Подсказка составлена из имени инструмента и аргументов
                     агента — проверьте её. При одобрении команда фиксируется
-                    целиком: args повторного вызова не добавляются.
+                    целиком: args повторного вызова не добавляются. Одобренную
+                    команду можно поправить, отозвать или скопировать в whitelist.
                   </p>
                   <input
                     value={approvalArgv[req.fingerprint] ?? ""}
@@ -499,16 +577,44 @@ export default function HostRunnerClient() {
                     placeholder="Точная команда, которую разрешить"
                     className="mt-2 w-full rounded border border-border bg-transparent px-2 py-1 font-mono text-[11px]"
                   />
-                  {!approved && (
-                    <Button
-                      size="sm"
-                      className="mt-2"
-                      disabled={approving === req.fingerprint || !writable}
-                      onClick={() => withPassword("approve", (pwd) => approve(req, pwd))}
-                    >
-                      Одобрить и зафиксировать
-                    </Button>
-                  )}
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {approved ? (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={approving === req.fingerprint || !writable}
+                          onClick={() => withPassword("approve", (pwd) => saveApproval(req, pwd))}
+                        >
+                          Сохранить изменения
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={approving === req.fingerprint || !writable}
+                          onClick={() => withPassword("promote", (pwd) => promoteApproval(req, pwd))}
+                        >
+                          В команды
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          disabled={approving === req.fingerprint || !writable}
+                          onClick={() => withPassword("revoke", (pwd) => revokeApproval(req, pwd))}
+                        >
+                          Отозвать
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        size="sm"
+                        disabled={approving === req.fingerprint || !writable}
+                        onClick={() => withPassword("approve", (pwd) => approve(req, pwd))}
+                      >
+                        Одобрить и зафиксировать
+                      </Button>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -903,9 +1009,9 @@ export default function HostRunnerClient() {
       >
         <div className="space-y-3">
           <p className="text-xs text-text-muted">
-            {passwordPrompt?.kind === "approve"
-              ? "Пароль нужен, чтобы подписать одобрение и записать его в whitelist на хосте."
-              : "Пароль нужен, чтобы подписать правку whitelist. Он проверяется здесь и на хосте."}
+            {passwordPrompt?.kind === "save"
+              ? "Пароль нужен, чтобы подписать правку whitelist. Он проверяется здесь и на хосте."
+              : "Пароль нужен, чтобы подписать изменение одобрений и whitelist на хосте."}
           </p>
           <input
             autoFocus
