@@ -5,6 +5,7 @@ CLIs, with parked children, persisted dialogues and dashboard-aware model
 pickers.
 
 ## Features
+- **Quota log & danger alerts**: the header chips' limit readings are logged (changed values only, timestamped) into a bounded kv store and shown on `/dashboard/quota` with a provider filter, next to warnings raised when a scale drops 20+ points between polls or crosses below 10% remaining (30-minute cooldown per chip and kind)
 - **Memory effectiveness counters**: memory events are counted in the `memoryMetrics` kv scope (lifetime totals + 30-day daily buckets) — searches by mode (lexical/semantic/hybrid), empty results, `[Relevant memory]` injections, deadline fallbacks and cache hits, MCP `memory_search`/`memory_remember`/`memory_digest` calls, writes and harvested turns. Shown as an "Эффективность памяти" card on `/dashboard/memory`, read and reset via `/api/project-memory/metrics`
 - **Memory recall deadline**: the pre-prompt `[Relevant memory]` lookup is bounded by `memoryRecallTimeoutMs` (default and max 3000 ms, editable on `/dashboard/memory`); when the embedding provider is slow the block falls back to the lexical FTS result of the same prompt instead of delaying the turn or coming back empty
 - **Parallel skill slots in ACP**: the single `acp-agenter_skill` option became three select slots (`acp-agenter_skill`, `acp-agenter_skill_2`, `acp-agenter_skill_3`); a skill in several slots is injected once, each skill still enters the prompt once per child session, and `skillIds` persist with the dialogue (legacy `skillId` is mirrored and still read)
