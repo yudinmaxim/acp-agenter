@@ -433,17 +433,46 @@ export default function HostRunnerClient() {
       if (tools[name]) {
         throw new Error(`Команда «${name}» уже есть в whitelist. Отредактируйте её в разделе «Команды» или отзовите одобрение.`);
       }
+
+      // A retry carries the original args. When the approved argv ends with
+      // them (the usual shape: base command + args), strip them from argv and
+      // allow exactly those args back — otherwise the daemon would append them
+      // a second time on the retry.
+      const requestArgs = (Array.isArray(req.args) ? req.args : []).map(String);
+      let baseArgv = argv;
+      if (requestArgs.length) {
+        const tail = argv.slice(-requestArgs.length);
+        const tailMatches =
+          tail.length === requestArgs.length && tail.every((value, i) => value === requestArgs[i]);
+        if (!tailMatches) {
+          throw new Error("Аргументы запроса не совпадают с хвостом одобренной команды — перенесите её вручную в разделе «Команды».");
+        }
+        baseArgv = argv.slice(0, argv.length - requestArgs.length);
+      }
+
       tools[name] = {
         description: `Скопировано из одобренного запроса${record.approvedAt ? ` ${record.approvedAt}` : ""}`,
-        argv,
-        allowArgs: false,
+        argv: baseArgv,
+        ...(requestArgs.length
+          ? {
+              allowArgs: true,
+              argPattern: `^(${requestArgs
+                .map((value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+                .join("|")})$`,
+            }
+          : { allowArgs: false }),
         allowedCwd: req.cwd ? [req.cwd] : [],
         timeoutMs: config.defaultTimeoutMs,
       };
+
+      // Moved, not copied: the operator asked for one command, not the same
+      // thing in two lists.
+      const approvedRequests = { ...(config.approvedRequests || {}) };
+      delete approvedRequests[req.fingerprint];
       const res = await fetch("/api/host-runner/config", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ config: { ...config, tools }, password }),
+        body: JSON.stringify({ config: { ...config, tools, approvedRequests }, password }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Не удалось сохранить команду");
@@ -451,7 +480,7 @@ export default function HostRunnerClient() {
       setConfigPath(data.configPath || configPath);
       setWritable(Boolean(data.writable));
       setAuthConfigured(Boolean(data.authConfigured));
-      notify.success(`Команда ${name} добавлена в whitelist`);
+      notify.success(`Команда ${name} добавлена в whitelist, одобрение снято`);
     } catch (error) {
       setFormError(error.message);
     } finally {
@@ -561,6 +590,11 @@ export default function HostRunnerClient() {
                       <p className="mt-1 font-mono text-[10px] text-text-muted">
                         fingerprint: {String(req.fingerprint || "").slice(0, 16)}
                       </p>
+                      {config.tools?.[req.tool] && (
+                        <p className="mt-1 text-[10px] text-yellow-500/90">
+                          Команда «{req.tool}» уже есть в whitelist.
+                        </p>
+                      )}
                     </div>
                     {approved && <Badge variant="success" size="sm">Одобрено</Badge>}
                   </div>
