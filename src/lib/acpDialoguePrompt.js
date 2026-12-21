@@ -59,24 +59,14 @@ function toServerLogger(log) {
 }
 
 /**
- * Validate a dialogue and build the ACP runtime needed to prompt it.
- * Acquires a per-dialogue lock; callers MUST call `release()` when done.
- *
- * @param {string} dialogueId
- * @param {{ log?: (level: string, msg: string) => void }} [options]
+ * Shared provider gate for web-initiated prompts: the provider must be a
+ * registered, enabled, installed ACP agent. Throws httpError otherwise.
  */
-export async function prepareDialoguePromptRun(dialogueId, { log = () => {} } = {}) {
-  const stored = await getAcpDialogueById(dialogueId);
-  if (!stored) throw httpError("dialogue not found", 404);
-  if (!stored.provider) throw httpError("dialogue has no provider", 400);
-
-  const providerId = stored.provider;
+async function assertAcpProviderUsable(providerId, { settings, agentSettings }) {
   const info = getDialogueProviderInfo(providerId);
   if (!info?.registered || !info.isAcp) {
     throw httpError(`Provider “${providerId}” is not a registered ACP agent`, 400);
   }
-
-  const [settings, agentSettings] = await Promise.all([getSettings(), getAllAcpAgentSettings()]);
   const globallyDisabled = new Set(
     (settings.disabledProviders || []).map((id) => String(id).toLowerCase()),
   );
@@ -89,6 +79,31 @@ export async function prepareDialoguePromptRun(dialogueId, { log = () => {} } = 
   if (info.installed !== true) {
     throw httpError(`ACP agent ${info.label || providerId} is not installed on this machine`, 409);
   }
+  return info;
+}
+
+function mergedPolicyFor(providerId, settings) {
+  const byProvider = settings.acpPermissionsByProvider || {};
+  const canonical = resolveProviderAlias(providerId);
+  const providerPolicy = byProvider[providerId] || (canonical !== providerId ? byProvider[canonical] : null);
+  return mergePolicies(settings.acpPermissions, providerPolicy);
+}
+
+/**
+ * Validate a dialogue and build the ACP runtime needed to prompt it.
+ * Acquires a per-dialogue lock; callers MUST call `release()` when done.
+ *
+ * @param {string} dialogueId
+ * @param {{ log?: (level: string, msg: string) => void }} [options]
+ */
+export async function prepareDialoguePromptRun(dialogueId, { log = () => {} } = {}) {
+  const stored = await getAcpDialogueById(dialogueId);
+  if (!stored) throw httpError("dialogue not found", 404);
+  if (!stored.provider) throw httpError("dialogue has no provider", 400);
+
+  const providerId = stored.provider;
+  const [settings, agentSettings] = await Promise.all([getSettings(), getAllAcpAgentSettings()]);
+  await assertAcpProviderUsable(providerId, { settings, agentSettings });
 
   const locks = promptLocks();
   if (locks.has(dialogueId)) {
@@ -100,15 +115,55 @@ export async function prepareDialoguePromptRun(dialogueId, { log = () => {} } = 
   try {
     setAgentProxyConfig(providerId, agentSettings[providerId]?.proxyUrl || null);
     const providers = createAcpProviders({ providerIds: [providerId], log });
-    const canonical = resolveProviderAlias(providerId);
-    const byProvider = settings.acpPermissionsByProvider || {};
-    const providerPolicy = byProvider[providerId] || (canonical !== providerId ? byProvider[canonical] : null);
-    const policy = mergePolicies(settings.acpPermissions, providerPolicy);
     return {
       openChild: providers.openChild,
       modelCatalog: providers.modelCatalog,
       resolveSkill: resolveEnabledAgentSkillById,
-      policy,
+      policy: mergedPolicyFor(providerId, settings),
+      log,
+      release,
+    };
+  } catch (err) {
+    release();
+    throw err;
+  }
+}
+
+/**
+ * Team variant: validates every roster member's provider and builds one
+ * ACP dispatcher covering all of them. `openChild` routes by the
+ * `provider/model` selector the runtime passes per member; `getPolicy`
+ * resolves the merged permission policy for a given provider.
+ */
+export async function prepareTeamPromptRun(dialogueId, { team, log = () => {} } = {}) {
+  const stored = await getAcpDialogueById(dialogueId);
+  if (!stored) throw httpError("dialogue not found", 404);
+  const roster = Array.isArray(team?.roster) ? team.roster : [];
+  if (!roster.length) throw httpError("team roster is empty", 400);
+  const providerIds = [...new Set(roster.map((m) => m.provider).filter(Boolean))];
+  if (!providerIds.length) throw httpError("team roster has no providers", 400);
+
+  const [settings, agentSettings] = await Promise.all([getSettings(), getAllAcpAgentSettings()]);
+  for (const providerId of providerIds) {
+    await assertAcpProviderUsable(providerId, { settings, agentSettings });
+  }
+
+  const locks = promptLocks();
+  if (locks.has(dialogueId)) {
+    throw httpError("a prompt is already running for this dialogue", 409);
+  }
+  locks.add(dialogueId);
+  const release = () => locks.delete(dialogueId);
+
+  try {
+    for (const providerId of providerIds) {
+      setAgentProxyConfig(providerId, agentSettings[providerId]?.proxyUrl || null);
+    }
+    const providers = createAcpProviders({ providerIds, log });
+    return {
+      team,
+      openChild: providers.openChild,
+      getPolicy: (providerId) => mergedPolicyFor(providerId, settings),
       log,
       release,
     };

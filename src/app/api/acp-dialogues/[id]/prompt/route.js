@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import {
   prepareDialoguePromptRun,
+  prepareTeamPromptRun,
   runAcpDialoguePrompt,
 } from "@/lib/acpDialoguePrompt.js";
+import { runTeamDialoguePrompt } from "@/lib/team/runtime.js";
+import { getTeamByDialogueId } from "@/lib/db/repos/teamRepo.js";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -31,9 +34,16 @@ export async function POST(request, { params }) {
     );
   }
 
+  // A dialogue with an agent team runs the orchestration runtime instead of
+  // the single-agent path: @mentions route the message, members get their
+  // own child sessions, and pending mail auto-wakes teammates.
+  const team = await getTeamByDialogueId(id).catch(() => null);
+
   let prepared;
   try {
-    prepared = await prepareDialoguePromptRun(id);
+    prepared = team
+      ? await prepareTeamPromptRun(id, { team })
+      : await prepareDialoguePromptRun(id);
   } catch (err) {
     return NextResponse.json(
       { error: String(err?.message || err) },
@@ -81,16 +91,26 @@ export async function POST(request, { params }) {
 
       (async () => {
         try {
-          const result = await runAcpDialoguePrompt({
-            dialogueId: id,
-            text,
-            openChild: prepared.openChild,
-            modelCatalog: prepared.modelCatalog,
-            resolveSkill: prepared.resolveSkill,
-            policy: prepared.policy,
-            onEvent: (event) => send(event),
-            log: prepared.log,
-          });
+          const result = team
+            ? await runTeamDialoguePrompt({
+                dialogueId: id,
+                text,
+                team: prepared.team,
+                openChild: prepared.openChild,
+                getPolicy: prepared.getPolicy,
+                onEvent: (event) => send(event),
+                log: prepared.log,
+              })
+            : await runAcpDialoguePrompt({
+                dialogueId: id,
+                text,
+                openChild: prepared.openChild,
+                modelCatalog: prepared.modelCatalog,
+                resolveSkill: prepared.resolveSkill,
+                policy: prepared.policy,
+                onEvent: (event) => send(event),
+                log: prepared.log,
+              });
           // AcpAgentServer persists the finished turn without awaiting the
           // write before replying; give that SQLite upsert a beat to land so an
           // immediate refresh already sees the stored messages.

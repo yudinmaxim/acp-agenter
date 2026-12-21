@@ -188,7 +188,7 @@ function buildHistoryText(entries, intro, outro, { historyDropped = 0 } = {}) {
 // different shapes (codex: inputTokens/outputTokens/totalTokens/
 // thoughtTokens/cachedReadTokens; others may send OpenAI-style names) —
 // accept both, keep the extras for the raw `tokens` blob.
-function acpUsageToTokens(usage) {
+export function acpUsageToTokens(usage) {
   if (!usage || typeof usage !== "object") return {};
   const input = usage.inputTokens ?? usage.prompt_tokens ?? usage.input ?? 0;
   const output = usage.outputTokens ?? usage.completion_tokens ?? usage.output ?? 0;
@@ -314,7 +314,13 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
   }
 
   async function persist(sessionId, dialogue) {
-    dialogue.childSessions = collectChildSessions(dialogue);
+    // Team member sessions ("team:<name>" keys) are owned by the web team
+    // runtime, not by this provider cache — carry them through untouched so
+    // a Zed-driven persist cannot erase resumable member sessions.
+    const priorTeamSessions = Object.fromEntries(
+      Object.entries(dialogue.childSessions || {}).filter(([key]) => key.startsWith("team:")),
+    );
+    dialogue.childSessions = { ...collectChildSessions(dialogue), ...priorTeamSessions };
     const payload = {
       id: sessionId,
       cwd: dialogue.cwd,

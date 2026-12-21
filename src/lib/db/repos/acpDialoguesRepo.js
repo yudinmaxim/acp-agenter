@@ -32,6 +32,9 @@ export function normalizeDialogueMessages(dialogue) {
     .map((entry) => ({
       role: entry?.role === "user" ? "user" : "assistant",
       text: chunkText(entry?.text ?? entry?.content),
+      // Team orchestration tags assistant entries with the member name;
+      // single-agent dialogues simply have no agent field.
+      agent: typeof entry?.agent === "string" && entry.agent ? entry.agent : null,
     }))
     .filter((message) => message.text.trim());
   if (fromHistory.length) return fromHistory;
