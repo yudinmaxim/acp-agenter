@@ -62,6 +62,7 @@ function ProviderStatus({ info }) {
 
 function MessageBubble({ message }) {
   const isUser = message.role === "user";
+  const author = isUser ? "You" : message.agent ? `@${message.agent}` : "Agent";
   return (
     <div className={cn("flex", isUser ? "justify-end" : "justify-start")}>
       <div
@@ -74,7 +75,7 @@ function MessageBubble({ message }) {
         )}
       >
         <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide opacity-70">
-          {isUser ? "You" : "Agent"}
+          {author}
         </div>
         {isUser ? message.text : <MarkdownContent text={message.text} />}
       </div>
@@ -158,6 +159,14 @@ export default function DialoguesClient() {
   const [sendError, setSendError] = useState("");
   const [pendingUser, setPendingUser] = useState(null);
   const [streamingText, setStreamingText] = useState("");
+  const [streamAgent, setStreamAgent] = useState("");
+  const [teamStatus, setTeamStatus] = useState("");
+
+  const [team, setTeam] = useState(null);
+  const [teamEditorOpen, setTeamEditorOpen] = useState(false);
+  const [teamDraft, setTeamDraft] = useState(null);
+  const [teamSaving, setTeamSaving] = useState(false);
+  const [teamError, setTeamError] = useState("");
 
   const listLimitRef = useRef(PAGE_SIZE);
   const listSeqRef = useRef(0);
@@ -245,6 +254,23 @@ export default function DialoguesClient() {
     };
   }, [selectedId]);
 
+  // Team roster for the selected dialogue — fetched once per selection and
+  // after edits; the prompt runtime re-reads it per request anyway.
+  useEffect(() => {
+    if (!selectedId) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/acp-dialogues/${encodeURIComponent(selectedId)}/team`, { cache: "no-store" });
+        const data = await res.json();
+        if (!cancelled && res.ok) setTeam(data.team || null);
+      } catch { /* team is optional */ }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId, reloadToken]);
+
   const selectDialogue = (id) => {
     if (id === selectedId) return;
     selectedIdRef.current = id;
@@ -254,6 +280,10 @@ export default function DialoguesClient() {
     setDetailLoading(true);
     setSendError("");
     setDraft("");
+    setTeam(null);
+    setTeamEditorOpen(false);
+    setTeamDraft(null);
+    setTeamError("");
   };
 
   const closeDialogue = () => {
@@ -264,6 +294,10 @@ export default function DialoguesClient() {
     setDetailLoading(false);
     setSendError("");
     setDraft("");
+    setTeam(null);
+    setTeamEditorOpen(false);
+    setTeamDraft(null);
+    setTeamError("");
   };
 
   const loadMore = async () => {
@@ -311,12 +345,100 @@ export default function DialoguesClient() {
   }
   const showWorking = Boolean(pendingForDialogue && !streamingText);
 
+  // Team dialogues route through the orchestration runtime: the dialogue's
+  // own provider badge is irrelevant, member providers are validated
+  // server-side per prompt.
+  const isTeamDialogue = Boolean(team?.roster?.length);
   let promptDisabledReason = "";
-  if (!providerInfo) promptDisabledReason = "Agent metadata unavailable";
+  if (isTeamDialogue) {
+    if (!team.roster.length) promptDisabledReason = "Team roster is empty";
+  } else if (!providerInfo) promptDisabledReason = "Agent metadata unavailable";
   else if (!providerInfo.registered || !providerInfo.isAcp) promptDisabledReason = "This provider is not a registered ACP agent";
   else if (providerInfo.disabled) promptDisabledReason = "This agent is disabled in AcpAgenter";
   else if (providerInfo.installed !== true) promptDisabledReason = "This agent is not installed on this machine";
   const canSendPrompt = Boolean(dialogue?.id) && !promptDisabledReason;
+
+  const openTeamEditor = () => {
+    setTeamError("");
+    setTeamDraft(
+      team
+        ? {
+            name: team.name || "",
+            lead: team.lead || "",
+            roster: (team.roster || []).map((m) => ({
+              name: m.name || "",
+              provider: m.provider || "",
+              model: m.model || "",
+              rolePrompt: m.rolePrompt || "",
+            })),
+          }
+        : { name: "", lead: "", roster: [{ name: "", provider: "", model: "", rolePrompt: "" }] },
+    );
+    setTeamEditorOpen(true);
+  };
+
+  const patchTeamMember = (index, patch) => {
+    setTeamDraft((prev) => ({
+      ...prev,
+      roster: prev.roster.map((m, i) => (i === index ? { ...m, ...patch } : m)),
+    }));
+  };
+
+  const saveTeam = async () => {
+    if (!teamDraft || teamSaving || !dialogue?.id) return;
+    const roster = (teamDraft.roster || [])
+      .map((m) => ({
+        name: String(m.name || "").trim(),
+        provider: String(m.provider || "").trim(),
+        ...(String(m.model || "").trim() ? { model: String(m.model).trim() } : {}),
+        ...(String(m.rolePrompt || "").trim() ? { rolePrompt: String(m.rolePrompt).trim() } : {}),
+      }))
+      .filter((m) => m.name || m.provider);
+    setTeamSaving(true);
+    setTeamError("");
+    try {
+      const res = await fetch(`/api/acp-dialogues/${encodeURIComponent(dialogue.id)}/team`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: teamDraft.name || undefined,
+          lead: teamDraft.lead || null,
+          roster,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      setTeam(data.team || null);
+      setTeamEditorOpen(false);
+      setTeamDraft(null);
+      setReloadToken((n) => n + 1);
+    } catch (err) {
+      setTeamError(String(err?.message || err));
+    } finally {
+      setTeamSaving(false);
+    }
+  };
+
+  const removeTeam = async () => {
+    if (!dialogue?.id || teamSaving) return;
+    setTeamSaving(true);
+    setTeamError("");
+    try {
+      const res = await fetch(`/api/acp-dialogues/${encodeURIComponent(dialogue.id)}/team`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      setTeam(null);
+      setTeamEditorOpen(false);
+      setTeamDraft(null);
+      setReloadToken((n) => n + 1);
+    } catch (err) {
+      setTeamError(String(err?.message || err));
+    } finally {
+      setTeamSaving(false);
+    }
+  };
 
   const sendPrompt = async (event) => {
     event?.preventDefault?.();
@@ -330,6 +452,8 @@ export default function DialoguesClient() {
     setDraft("");
     setPendingUser({ dialogueId, text });
     setStreamingText("");
+    setStreamAgent("");
+    setTeamStatus("");
 
     try {
       const res = await fetch(`/api/acp-dialogues/${encodeURIComponent(dialogueId)}/prompt`, {
@@ -348,10 +472,30 @@ export default function DialoguesClient() {
       }
 
       let streamError = "";
+      const teamEventText = (evt) => {
+        switch (evt.event) {
+          case "route":
+            return `→ ${(evt.recipients || []).map((n) => `@${n}`).join(", ") || "team"}`;
+          case "member_start":
+            return `@${evt.agent} working (${evt.kind === "mail" ? "mail" : "task"})…`;
+          case "member_done":
+            return `@${evt.agent} done`;
+          case "member_error":
+            return `@${evt.agent} failed: ${evt.message || "error"}`;
+          case "limit":
+            return `limit: ${evt.reason}`;
+          default:
+            return "";
+        }
+      };
       await readSseStream(res, (evt) => {
         if (!evt || typeof evt !== "object") return;
         if (evt.type === "chunk" && typeof evt.text === "string") {
+          if (evt.agent) setStreamAgent(evt.agent);
           setStreamingText((prev) => prev + evt.text);
+        } else if (evt.type === "team") {
+          const line = teamEventText(evt);
+          if (line) setTeamStatus(line);
         } else if (evt.type === "error") {
           streamError = evt.message || "Agent failed";
         }
@@ -365,6 +509,8 @@ export default function DialoguesClient() {
         if (fresh) setDetail(fresh);
         setPendingUser(null);
         setStreamingText("");
+        setStreamAgent("");
+        setTeamStatus("");
         if (streamError) {
           setSendError(streamError);
           setDraft((current) => current || text);
@@ -373,6 +519,8 @@ export default function DialoguesClient() {
       } else {
         setPendingUser(null);
         setStreamingText("");
+        setStreamAgent("");
+        setTeamStatus("");
       }
     } catch (err) {
       let fresh = null;
@@ -387,6 +535,8 @@ export default function DialoguesClient() {
       }
       setPendingUser(null);
       setStreamingText("");
+      setStreamAgent("");
+      setTeamStatus("");
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -629,6 +779,141 @@ export default function DialoguesClient() {
                     <Badge size="sm" variant="info" icon="extension">{dialogue.skillId}</Badge>
                   )}
                 </div>
+                <div className="rounded-[10px] border border-border-subtle bg-surface-2/60 px-3 py-2">
+                  {team ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge size="sm" variant="info" icon="groups">
+                        team: {team.name || "team"}
+                      </Badge>
+                      {(team.roster || []).map((m) => (
+                        <span key={m.name} title={m.provider}>
+                          <Badge
+                            size="sm"
+                            variant={m.name === team.lead ? "primary" : "default"}
+                          >
+                            @{m.name}
+                            {m.name === team.lead ? " · lead" : ""}
+                          </Badge>
+                        </span>
+                      ))}
+                      <span className="ml-auto flex items-center gap-1">
+                        <Button variant="ghost" size="sm" onClick={openTeamEditor}>
+                          edit
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={removeTeam} loading={teamSaving}>
+                          disband
+                        </Button>
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 text-xs text-text-muted">
+                      <span className="material-symbols-outlined text-[16px]">groups</span>
+                      No agent team on this dialogue.
+                      <Button variant="secondary" size="sm" onClick={openTeamEditor}>
+                        create team
+                      </Button>
+                    </div>
+                  )}
+                  {teamError && (
+                    <div className="mt-2 rounded-[8px] border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-xs text-red-600 dark:text-red-400">
+                      {teamError}
+                    </div>
+                  )}
+                </div>
+                {teamEditorOpen && teamDraft && (
+                  <div className="space-y-2 rounded-[10px] border border-border-subtle bg-surface-2/60 p-3">
+                    <div className="flex items-center gap-2">
+                      <Input
+                        placeholder="Team name"
+                        value={teamDraft.name}
+                        onChange={(e) => setTeamDraft((p) => ({ ...p, name: e.target.value }))}
+                        className="max-w-[220px]"
+                      />
+                      <label className="flex items-center gap-1.5 text-xs text-text-muted">
+                        lead
+                        <select
+                          value={teamDraft.lead}
+                          onChange={(e) => setTeamDraft((p) => ({ ...p, lead: e.target.value }))}
+                          className="rounded-[8px] border border-transparent bg-surface-2 px-2 py-1.5 text-[13px] text-text-main focus:border-brand-500/40 focus:outline-none"
+                        >
+                          <option value="">none</option>
+                          {(teamDraft.roster || []).map((m) => (
+                            <option key={m.name} value={m.name} disabled={!m.name}>
+                              {m.name || "(unnamed)"}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    {(teamDraft.roster || []).map((m, index) => (
+                      <div key={index} className="grid grid-cols-[110px_150px_120px_minmax(0,1fr)_28px] items-center gap-1.5">
+                        <Input
+                          placeholder="name"
+                          value={m.name}
+                          onChange={(e) => patchTeamMember(index, { name: e.target.value })}
+                        />
+                        <select
+                          value={m.provider}
+                          onChange={(e) => patchTeamMember(index, { provider: e.target.value })}
+                          className="rounded-[8px] border border-transparent bg-surface-2 px-2 py-1.5 text-[13px] text-text-main focus:border-brand-500/40 focus:outline-none"
+                        >
+                          <option value="">provider…</option>
+                          {agents.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.label || a.id}
+                            </option>
+                          ))}
+                        </select>
+                        <Input
+                          placeholder="model"
+                          value={m.model}
+                          onChange={(e) => patchTeamMember(index, { model: e.target.value })}
+                        />
+                        <Input
+                          placeholder="role (optional)"
+                          value={m.rolePrompt}
+                          onChange={(e) => patchTeamMember(index, { rolePrompt: e.target.value })}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTeamDraft((p) => ({ ...p, roster: p.roster.filter((_, i) => i !== index) }))
+                          }
+                          className="rounded-lg p-1 text-text-muted hover:bg-surface-2 hover:text-red-500"
+                          aria-label="Remove member"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">close</span>
+                        </button>
+                      </div>
+                    ))}
+                    <div className="flex items-center gap-2 pt-1">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon="add"
+                        onClick={() =>
+                          setTeamDraft((p) => ({
+                            ...p,
+                            roster: [...p.roster, { name: "", provider: "", model: "", rolePrompt: "" }],
+                          }))
+                        }
+                      >
+                        member
+                      </Button>
+                      <span className="ml-auto flex items-center gap-2">
+                        <Button variant="ghost" size="sm" onClick={() => { setTeamEditorOpen(false); setTeamDraft(null); setTeamError(""); }}>
+                          cancel
+                        </Button>
+                        <Button size="sm" onClick={saveTeam} loading={teamSaving} disabled={teamSaving}>
+                          save team
+                        </Button>
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-text-muted">
+                      Members are ACP agents; name becomes the @mention. Lead receives messages without a mention.
+                    </p>
+                  </div>
+                )}
                 {dialogue.historyDropped > 0 && (
                   <div className="rounded-[10px] border border-border-subtle bg-surface-2 px-3 py-2 text-xs text-text-muted">
                     Earlier messages were trimmed by the history limit. Showing the latest {dialogue.messageCount}.
@@ -662,19 +947,26 @@ export default function DialoguesClient() {
                   )
                 )}
                 {pendingForDialogue && streamingText && (
-                  <MessageBubble message={{ role: "assistant", text: streamingText }} />
+                  <MessageBubble message={{ role: "assistant", agent: streamAgent || null, text: streamingText }} />
+                )}
+                {teamStatus && pendingForDialogue && (
+                  <div className="flex justify-start">
+                    <div className="rounded-[10px] border border-border-subtle bg-surface-2/70 px-3 py-1.5 text-xs text-text-muted">
+                      {teamStatus}
+                    </div>
+                  </div>
                 )}
                 {showWorking && (
                   <div className="flex justify-start">
                     <div className="max-w-[94%] rounded-[14px] rounded-bl-[4px] border border-border-subtle bg-surface-2 px-3.5 py-2.5 text-sm text-text-muted sm:max-w-[85%]">
                       <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide opacity-70">
-                        Agent
+                        {streamAgent ? `@${streamAgent}` : "Agent"}
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="material-symbols-outlined animate-spin text-[16px]">
                           progress_activity
                         </span>
-                        Working…
+                        {teamStatus || "Working…"}
                       </div>
                     </div>
                   </div>
@@ -701,7 +993,9 @@ export default function DialoguesClient() {
                     }}
                     rows={1}
                     disabled={!canSendPrompt || sending}
-                    placeholder={canSendPrompt ? "Message the agent…" : promptDisabledReason}
+                    placeholder={canSendPrompt
+                      ? (isTeamDialogue ? "Message the team — @name addresses a member…" : "Message the agent…")
+                      : promptDisabledReason}
                     aria-label="Message the agent"
                     className={cn(
                       "custom-scrollbar min-h-[42px] max-h-40 flex-1 resize-none rounded-[10px] border border-transparent bg-surface-2 px-3 py-2.5 text-[16px] text-text-main placeholder-text-muted/70 transition-all duration-150 ease-out sm:text-sm",
@@ -722,7 +1016,9 @@ export default function DialoguesClient() {
                 </div>
                 <p className="mt-1.5 text-[11px] text-text-muted">
                   {canSendPrompt
-                    ? "Enter to send · Shift+Enter for a new line"
+                    ? (isTeamDialogue
+                        ? `Enter to send · @${(team.roster || []).map((m) => m.name).join(" @")} — no mention goes to ${team.lead ? `@${team.lead}` : "no one (set a lead)"}`
+                        : "Enter to send · Shift+Enter for a new line")
                     : promptDisabledReason}
                 </p>
               </form>
