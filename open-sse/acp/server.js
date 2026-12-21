@@ -33,7 +33,26 @@ import { buildRelevantMemoryBlock } from "../../src/lib/memory/relevantMemory.js
 import { ensureStructureMemory } from "../../src/lib/memory/projectScanner.js";
 import { memoryMcpTarget } from "../../src/lib/mcp/memoryTarget.js";
 import { teamMcpTarget } from "../../src/lib/mcp/teamTarget.js";
-import { getTeamByDialogueId, resolveTeamAgent } from "../../src/lib/db/repos/teamRepo.js";
+import {
+  getTeamByDialogueId,
+  resolveTeamAgent,
+  addBlackboardEntry,
+  listPendingInbox,
+  markInboxRead,
+} from "../../src/lib/db/repos/teamRepo.js";
+import {
+  MAX_AUTO_WAKES_PER_MEMBER,
+  MAX_TEAM_TURNS_PER_RUN,
+  MAIL_INJECT_LIMIT,
+  buildMemberContext,
+  formatMailMessage,
+  memberByName,
+  memberKey,
+  memberMcpServers,
+  memberModelSelector,
+  parseMentions,
+  rosterLabel,
+} from "../../src/lib/team/shared.js";
 import { isBuiltinMcpEnabled } from "../../src/lib/mcp/builtinMcp.js";
 import { buildMcpProxyTargets } from "../../src/lib/mcp/proxyTargets.js";
 
@@ -154,7 +173,11 @@ function extractPromptText(prompt) {
 // Render one history entry for replay: secrets redacted, turn status
 // surfaced so a cancelled/failed exchange is not passed off as completed.
 function renderHistoryLine(entry) {
-  const who = entry.role === "user" ? "User" : "Assistant";
+  const who = entry.role === "user"
+    ? "User"
+    : entry.agent
+      ? `Assistant(@${entry.agent})`
+      : "Assistant";
   const suffix = entry.status === "error" ? " [turn failed]" : entry.status === "cancelled" ? " [cancelled]" : "";
   return `${who}: ${redactSecrets(entry.text)}${suffix}`;
 }
@@ -320,6 +343,19 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     const priorTeamSessions = Object.fromEntries(
       Object.entries(dialogue.childSessions || {}).filter(([key]) => key.startsWith("team:")),
     );
+    // Live team member children (Zed path keeps them parked between turns)
+    // override the persisted resume ids with their current session state.
+    for (const [name, entry] of dialogue.teamChildren || []) {
+      if (entry?.child) {
+        priorTeamSessions[memberKey(name)] = {
+          childSessionId: entry.childSessionId,
+          currentModel: entry.currentModel,
+          provider: entry.provider,
+          active: true,
+          lastUsedAt: new Date().toISOString(),
+        };
+      }
+    }
     dialogue.childSessions = { ...collectChildSessions(dialogue), ...priorTeamSessions };
     const payload = {
       id: sessionId,
@@ -706,6 +742,390 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     dialogues.get(zedSessionId).configOptions = [sharedModelOptions, ...extraOptions];
   }
 
+  // ─── Team orchestration (multi-agent dialogue) ─────────────────────
+  //
+  // A dialogue with a roster runs prompts through the same actor model as
+  // the web runtime (src/lib/team/shared.js): strict @mention routing to
+  // the lead by default, one child process per member, mail auto-wake
+  // after every turn. The differences are transport-shaped: member output
+  // reaches Zed as ordinary session/update notifications (attributed with
+  // a markdown header since ACP updates carry no author field), and
+  // permission requests are forwarded to the client like any other turn —
+  // the user approves each member's actions, tagged with the member name.
+
+  // (Re)attach or spawn a member's child. Unlike the provider cache, team
+  // children are keyed by member NAME — two members may share a provider
+  // with different models, which the provider-keyed cache cannot express.
+  async function ensureTeamChild(dialogue, team, member, sessionId) {
+    if (!dialogue.teamChildren) dialogue.teamChildren = new Map();
+    const existing = dialogue.teamChildren.get(member.name);
+    if (existing?.child) {
+      existing.lastUsedAt = Date.now();
+      return existing;
+    }
+    const key = memberKey(member.name);
+    const resumeSessionId = dialogue.childSessions?.[key]?.childSessionId || null;
+    const clientFirst = Array.isArray(dialogue.clientMcpServers) ? dialogue.clientMcpServers : [];
+    const memberServers = await memberMcpServers(team, member, dialogue.cwd);
+    const seen = new Set();
+    const mcpServers = [...clientFirst, ...memberServers].filter((s) => {
+      if (!s?.name || seen.has(s.name)) return false;
+      seen.add(s.name);
+      return true;
+    });
+    const child = await openChild({
+      cwd: dialogue.cwd,
+      mcpServers,
+      model: memberModelSelector(member),
+      resumeSessionId,
+      executionMode: dialogue.executionMode || "development",
+    });
+    if (!child?.sessionId) {
+      throw new Error(`team member ${member.name}: provider ${member.provider} failed to create session`);
+    }
+    const entry = {
+      member,
+      child,
+      childSessionId: child.sessionId,
+      currentModel: child.currentModel || member.model || null,
+      provider: member.provider,
+      lastUsedAt: Date.now(),
+      cancelPrompt: null,
+    };
+    dialogue.teamChildren.set(member.name, entry);
+    log("info", `team child ${member.name} → ${member.provider}/${child.sessionId} resumed=${!!child.resumed}`);
+    return entry;
+  }
+
+  /**
+   * Drive one session/prompt on a member child. Member updates are
+   * forwarded to the client verbatim (plus a one-time `**@name**` header
+   * chunk for attribution); child→client requests are relayed with the
+   * member name prefixed onto the tool title and answered through the
+   * normal client round-trip.
+   */
+  async function runTeamMemberTurn(dialogue, entry, blocks, sessionId) {
+    const { child, childSessionId } = entry;
+    const transcript = dialogue.transcript;
+    let assistantText = "";
+    let promptUsage = null;
+    let stopReason = null;
+    let unsubscribe = null;
+    let stallTimer = null;
+    let cancelGraceTimer = null;
+    let responseId = null;
+    let settled = false;
+
+    const done = new Promise((resolve, reject) => {
+      const failIt = (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(stallTimer);
+        clearTimeout(cancelGraceTimer);
+        unsubscribe?.();
+        reject(err);
+      };
+      entry._failTurn = failIt;
+      const succeed = (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(stallTimer);
+        clearTimeout(cancelGraceTimer);
+        unsubscribe?.();
+        resolve(value);
+      };
+      entry._settleTurn = succeed;
+    });
+
+    const armStall = () => {
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => {
+        entry._failTurn?.(new Error(`agent stopped responding (no update for ${Math.round(ACP_PROMPT_STALL_TIMEOUT_MS / 1000)}s)`));
+      }, ACP_PROMPT_STALL_TIMEOUT_MS);
+      stallTimer.unref?.();
+    };
+
+    const forwardUpdate = (update) => {
+      if (!update || typeof update !== "object") return;
+      const output = update._meta?.terminal_output_delta;
+      const rawInput = update.rawInput;
+      const rawContent = rawInput
+        ? [{ type: "content", content: { type: "text", text: `Raw input:\n${JSON.stringify(rawInput, null, 2)}` } }]
+        : [];
+      const content = output
+        ? [{ type: "terminal", terminalId: output.terminal_id }]
+        : rawInput
+          ? [...(Array.isArray(update.content) ? update.content : []), ...rawContent]
+          : update.content;
+      const normalized = content && content !== update.content ? { ...update, content } : update;
+      transcript.add(normalized);
+      schedulePersist(sessionId, dialogue);
+      sendNotification("session/update", { sessionId, update: normalized });
+      if (normalized.sessionUpdate === "agent_message_chunk") {
+        assistantText += extractAcpText(normalized.content);
+      }
+    };
+
+    // Attribution header: ACP updates have no author field, so each member
+    // turn opens with a markdown label. It goes through the transcript too,
+    // so session/load replay keeps the attribution.
+    forwardUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: `\n\n**@${entry.member.name}**\n\n` },
+    });
+
+    unsubscribe = child.onMessage((msg) => {
+      if (msg.method && msg.id !== undefined && msg.id !== null) {
+        const paramsOut = { ...(msg.params || {}), sessionId };
+        if (msg.method === "session/request_permission" && paramsOut.toolCall) {
+          const toolCall = paramsOut.toolCall;
+          const label = toolCall.rawInput?.command || toolCall.title || "tool call";
+          paramsOut.toolCall = { ...toolCall, title: `[${entry.member.name}] ${label}` };
+        }
+        // The reply comes back through handle() → childRequests; store the
+        // member child so it reaches THIS child, not dialogue.child.
+        childRequests.set(msg.id, { child });
+        send({ jsonrpc: "2.0", id: msg.id, method: msg.method, params: paramsOut });
+        return;
+      }
+      if (msg.method === "session/update") {
+        armStall();
+        const update = msg.params?.update || msg.params;
+        if (update?.sessionUpdate === "context_usage_update"
+            && update.source === "provider_usage"
+            && Number.isFinite(update.usedTokens)) {
+          promptUsage = { ...(promptUsage || {}), prompt_tokens: update.usedTokens };
+        }
+        forwardUpdate(update);
+        return;
+      }
+      if (msg.id === responseId) {
+        if (msg.error) {
+          entry._failTurn?.(new Error(msg.error.message || "agent prompt failed"));
+          return;
+        }
+        stopReason = ["end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled"].includes(msg.result?.stopReason)
+          ? msg.result.stopReason
+          : "end_turn";
+        promptUsage = msg.result?.usage || promptUsage;
+        entry._settleTurn?.({ stopReason, usage: promptUsage });
+      }
+    });
+
+    // session/cancel for THIS member turn: forwarded to the member child,
+    // with the same grace resolution the single-agent path uses.
+    entry.cancelPrompt = () => {
+      child.sendRpcRaw?.({
+        jsonrpc: "2.0",
+        method: "session/cancel",
+        params: { sessionId: childSessionId },
+      });
+      if (settled || cancelGraceTimer) return;
+      cancelGraceTimer = setTimeout(() => {
+        cancelGraceTimer = null;
+        log("warn", `team member ${entry.member.name} ignored cancel — resolving as cancelled`);
+        stopReason = "cancelled";
+        entry._settleTurn?.({ stopReason: "cancelled", usage: promptUsage });
+      }, ACP_CANCEL_GRACE_MS);
+      cancelGraceTimer.unref?.();
+    };
+
+    armStall();
+    responseId = child.sendRpc("session/prompt", { sessionId: childSessionId, prompt: blocks });
+    if (!responseId) {
+      entry._failTurn?.(new Error("failed to send session/prompt to member child"));
+      await done.catch(() => {});
+      throw new Error(`failed to send session/prompt to ${entry.member.name}`);
+    }
+    const result = await done;
+    if (promptUsage?.prompt_tokens && !promptUsage.completion_tokens && assistantText) {
+      promptUsage = { ...promptUsage, completion_tokens: estimateTokens(assistantText), estimated_completion: true };
+    }
+    return { text: assistantText, usage: result.usage, stopReason: result.stopReason };
+  }
+
+  async function onTeamPrompt(id, dialogue, prompt, sessionId, team) {
+    const promptText = extractPromptText(prompt);
+    if (!promptText) return fail(id, INVALID_PARAMS, "session/prompt requires a text prompt");
+    if (dialogue.promptInFlight) return fail(id, INVALID_PARAMS, "session/prompt already in progress");
+
+    const { members: mentioned, unknown, leadMissing } = parseMentions(team, promptText);
+    if (leadMissing) {
+      return fail(id, INVALID_PARAMS, `team "${team.name}" has no lead — @lead is not addressable; use a member name (${rosterLabel(team)})`);
+    }
+    if (unknown.length) {
+      return fail(id, INVALID_PARAMS, `unknown team member${unknown.length > 1 ? "s" : ""} ${unknown.map((u) => `@${u}`).join(", ")} — address a roster member (${rosterLabel(team)})`);
+    }
+    let recipients;
+    if (mentioned.length) {
+      recipients = mentioned;
+    } else if (team.lead) {
+      const lead = memberByName(team, team.lead);
+      if (!lead) return fail(id, INTERNAL_ERROR, `team lead "${team.lead}" is not a roster member`);
+      recipients = [lead];
+    } else {
+      return fail(id, INVALID_PARAMS, `team "${team.name}" has no lead — address a member directly: ${rosterLabel(team)}`);
+    }
+
+    dialogue.promptInFlight = true;
+    pushHistory(dialogue, { role: "user", text: promptText.slice(0, ASSISTANT_ENTRY_MAX_CHARS) });
+    schedulePersist(sessionId, dialogue);
+
+    const memberNames = (team.roster || []).map((m) => m.name);
+    const state = { totalTurns: 0, autoWakes: new Map(), limitHit: false };
+
+    const emitLimitOnce = (reason) => {
+      if (state.limitHit) return;
+      state.limitHit = true;
+      sendNotification("session/update", {
+        sessionId,
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: `\n\n*[team] ${reason} — send another message to continue]*\n\n` },
+        },
+      });
+      log("warn", `team run limit reached for ${sessionId}: ${reason}`);
+    };
+
+    const pendingMailFor = async (member) => {
+      try {
+        return await listPendingInbox({ teamId: team.id, agent: member.name, limit: MAIL_INJECT_LIMIT });
+      } catch {
+        return [];
+      }
+    };
+
+    const memberTurn = async (member, { kind, taskText = "", mail = [] }) => {
+      const isAuto = kind === "mail";
+      if (isAuto) {
+        const wakes = state.autoWakes.get(member.name) || 0;
+        if (wakes >= MAX_AUTO_WAKES_PER_MEMBER || state.totalTurns >= MAX_TEAM_TURNS_PER_RUN) {
+          emitLimitOnce(`auto-wake cap reached (${MAX_AUTO_WAKES_PER_MEMBER}/member, ${MAX_TEAM_TURNS_PER_RUN}/run)`);
+          return null;
+        }
+        state.autoWakes.set(member.name, wakes + 1);
+      }
+      if (state.totalTurns >= MAX_TEAM_TURNS_PER_RUN) {
+        emitLimitOnce(`team turn cap reached (${MAX_TEAM_TURNS_PER_RUN}/run)`);
+        return null;
+      }
+      state.totalTurns += 1;
+
+      const entry = await ensureTeamChild(dialogue, team, member, sessionId);
+      const context = await buildMemberContext(team, member);
+      const blocks = kind === "task"
+        ? [{ type: "text", text: `${context}\n\n[User request — addressed to you as "${member.name}"]\n${taskText}` }]
+        : [{
+            type: "text",
+            text: `${context}\n\n[Team mail] You have ${mail.length} new message(s), already marked read:\n\n${mail.map(formatMailMessage).join("\n\n---\n\n")}\n\nReply to senders with team_send (kind 'answer' for requests) and post outcomes with team_post.`,
+          }];
+
+      const accountingModel = member.model || member.provider || "default";
+      trackPendingRequest(accountingModel, member.provider, null, true);
+      const activityKey = `${sessionId}:${String(id)}:team:${member.name}`;
+      acpActivity.set(activityKey, ACP_ACTIVITY_VALUE(member.provider, accountingModel, sessionId)).catch(() => {});
+      dialogue.activeTeamEntry = entry;
+      let result;
+      try {
+        result = await runTeamMemberTurn(dialogue, entry, blocks, sessionId);
+      } finally {
+        dialogue.activeTeamEntry = null;
+        entry.cancelPrompt = null;
+        trackPendingRequest(accountingModel, member.provider, null, false);
+        acpActivity.remove(activityKey).catch(() => {});
+      }
+
+      const replyText = (result?.text || "").trim();
+      // The markdown header is not part of the reply — strip it.
+      const cleanReply = replyText.replace(/^\s*\*\*@[\w.-]+\*\*\s*/, "").trim();
+      if (cleanReply) {
+        pushHistory(dialogue, { role: "assistant", agent: member.name, text: cleanReply.slice(0, ASSISTANT_ENTRY_MAX_CHARS) });
+        try {
+          await addBlackboardEntry({
+            teamId: team.id,
+            author: member.name,
+            kind: "status",
+            title: `${member.name} turn result`,
+            body: cleanReply.slice(0, 4000),
+          });
+        } catch (err) {
+          log("warn", `blackboard auto-post failed for ${member.name}: ${err?.message || err}`);
+        }
+      }
+      cancelScheduledPersist(dialogue);
+      persist(sessionId, dialogue).catch((err) => log("error", `dialogue persistence failed: ${err?.message || err}`));
+      saveRequestUsage({
+        provider: member.provider,
+        model: accountingModel,
+        tokens: acpUsageToTokens(result?.usage),
+        status: "200 OK",
+        endpoint: "acp",
+      }).catch((err) => log("error", `team usage persistence failed: ${err?.message || err}`));
+      log("info", `team turn ${member.name} kind=${kind} stopReason=${result?.stopReason || "?"} chars=${cleanReply.length}`);
+      return result;
+    };
+
+    const drainMail = async () => {
+      for (;;) {
+        if (state.totalTurns >= MAX_TEAM_TURNS_PER_RUN) {
+          emitLimitOnce(`team turn cap reached (${MAX_TEAM_TURNS_PER_RUN}/run)`);
+          return;
+        }
+        let next = null;
+        let mail = [];
+        for (const member of team.roster || []) {
+          if ((state.autoWakes.get(member.name) || 0) >= MAX_AUTO_WAKES_PER_MEMBER) continue;
+          const pending = await pendingMailFor(member);
+          if (pending.length) {
+            next = member;
+            mail = pending;
+            break;
+          }
+        }
+        if (!next) return;
+        try {
+          await markInboxRead({
+            teamId: team.id,
+            agent: next.name,
+            ids: mail.map((m) => m.id),
+            members: memberNames,
+          });
+          await memberTurn(next, { kind: "mail", mail });
+        } catch (err) {
+          log("error", `team mail turn failed for ${next.name}: ${err?.message || err}`);
+        }
+      }
+    };
+
+    try {
+      for (const member of recipients) {
+        try {
+          await memberTurn(member, { kind: "task", taskText: promptText });
+        } catch (err) {
+          log("error", `team task turn failed for ${member.name}: ${err?.message || err}`);
+          sendNotification("session/update", {
+            sessionId,
+            update: {
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: `\n\n**@${member.name} — error:** ${String(err?.message || err).slice(0, 300)}\n\n` },
+            },
+          });
+        }
+        await drainMail();
+      }
+      await drainMail();
+      reply(id, { stopReason: "end_turn" });
+      log("info", `team prompt completed session=${sessionId} turns=${state.totalTurns} recipients=${recipients.map((m) => m.name).join(",")}`);
+    } catch (err) {
+      log("error", `team prompt failed session=${sessionId}: ${err?.message || err}`);
+      fail(id, INTERNAL_ERROR, `team prompt failed: ${err?.message || err}`);
+    } finally {
+      dialogue.promptInFlight = false;
+      dialogue.activeTeamEntry = null;
+      persist(sessionId, dialogue).catch((err) => log("error", `dialogue persistence failed: ${err?.message || err}`));
+    }
+  }
+
   async function onSessionPrompt(id, params) {
     const sessionId = params?.sessionId;
     const prompt = params?.prompt;
@@ -720,6 +1140,13 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     // onSessionCancel only stamps cancelSeq and this prompt replays the
     // cancel once the child is ready (see the check before session/prompt).
     const cancelSeqAtEntry = dialogue.cancelSeq || 0;
+
+    // Team dialogues bypass the single-child path entirely: prompts are
+    // routed to roster members, each on its own child session.
+    const team = await getTeamByDialogueId(sessionId).catch(() => null);
+    if (team) {
+      return onTeamPrompt(id, dialogue, prompt, sessionId, team);
+    }
 
     try {
       await ensureActiveChild(dialogue, sessionId);
@@ -1346,6 +1773,13 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     // still being set up (child spawn, skill/memory prep) has no live prompt
     // and possibly no child yet — onSessionPrompt replays it via cancelSeq.
     dialogue.cancelSeq = (dialogue.cancelSeq || 0) + 1;
+    // A team run in flight cancels the CURRENT member child's prompt, not
+    // the dialogue's idle provider child.
+    if (dialogue.activeTeamEntry?.cancelPrompt) {
+      dialogue.activeTeamEntry.cancelPrompt();
+      if (id !== undefined && id !== null) reply(id, {});
+      return;
+    }
     if (!dialogue.child) {
       if (id !== undefined && id !== null) reply(id, {});
       return;
@@ -1397,6 +1831,9 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     dialogues.delete(sessionId);
     dialogue?.child?.dispose?.();
     for (const [, entry] of dialogue?.children || []) {
+      try { entry.child?.dispose?.(); } catch { /* already dead */ }
+    }
+    for (const [, entry] of dialogue?.teamChildren || []) {
       try { entry.child?.dispose?.(); } catch { /* already dead */ }
     }
     reply(id, {});
