@@ -4,6 +4,8 @@ import { fetchPublic } from "@/shared/utils/ssrfGuard.js";
 import { MCP_PROXY_KEY_HEADER, isMcpProxyKeyValid } from "@/lib/mcp/proxyKey.js";
 import { MEMORY_MCP_PROXY_ID } from "@/lib/mcp/memoryTarget.js";
 import { handleMemoryMcpHttp } from "@/lib/memory/mcpHttp.js";
+import { TEAM_MCP_PROXY_ID } from "@/lib/mcp/teamTarget.js";
+import { handleTeamMcpHttp } from "@/lib/team/mcpHttp.js";
 
 // Pre-rebrand header spelling, still sent by agents spawned before the upgrade.
 const LEGACY_MCP_PROXY_KEY_HEADER = "x-9r-mcp-key";
@@ -59,6 +61,9 @@ async function handle(request, { params, method }) {
   // upstream to proxy to — the JSON-RPC is answered in-process instead.
   if (id === MEMORY_MCP_PROXY_ID) {
     return handleMemoryMcpHttp(request);
+  }
+  if (id === TEAM_MCP_PROXY_ID) {
+    return handleTeamMcpHttp(request);
   }
 
   const target = await resolveMcpServerForProxy(id);

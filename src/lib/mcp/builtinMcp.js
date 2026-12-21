@@ -9,7 +9,7 @@
 import { getSettings } from "@/lib/db/repos/settingsRepo.js";
 
 /**
- * @param {"memory"|"sqlang"|"hostrunner"} key
+ * @param {"memory"|"sqlang"|"hostrunner"|"godot"|"team"} key
  * @returns {Promise<boolean>} true unless explicitly disabled
  */
 export async function isBuiltinMcpEnabled(key) {

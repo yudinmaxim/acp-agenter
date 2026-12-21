@@ -76,7 +76,7 @@ const DEFAULT_SETTINGS = {
   disabledProviders: [],
   // Dashboard toggles for the MCP servers the router injects into agent
   // sessions itself (project memory, sqlang, host runner). Missing key = on.
-  acpBuiltinMcp: { memory: true, sqlang: true, hostrunner: true, godot: true },
+  acpBuiltinMcp: { memory: true, sqlang: true, hostrunner: true, godot: true, team: true },
   // Semantic memory pipeline (C2/C3). The embedding model enables vector
   // search; `memoryRelevantInject` is the switch for the automatic
   // `[Relevant memory]` block in ACP prompts (without a model nothing is

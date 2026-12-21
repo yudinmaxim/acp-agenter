@@ -3,7 +3,7 @@
 // pre-change safety backup in migrate.js: when the stored version is lower,
 // one lightweight DB backup is taken before applying schema changes. Forgetting
 // to bump only skips that backup — it does NOT break the additive auto-sync.
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -220,6 +220,71 @@ export const TABLES = {
       "CREATE INDEX IF NOT EXISTS idx_pm_session ON projectMemory(zedSessionId, revision)",
       "CREATE INDEX IF NOT EXISTS idx_pm_validto ON projectMemory(validTo)",
       "CREATE UNIQUE INDEX IF NOT EXISTS idx_pm_sourceref ON projectMemory(sourceRef) WHERE sourceRef IS NOT NULL",
+    ],
+  },
+  // Agent teams (orchestration): a roster of named ACP agents bound to one
+  // dialogue. `roster`/`plan` are JSON blobs — member shape and plan steps
+  // evolve, so they are not normalized into columns.
+  teams: {
+    columns: {
+      id: "TEXT PRIMARY KEY",
+      dialogueId: "TEXT NOT NULL",
+      name: "TEXT NOT NULL",
+      lead: "TEXT",
+      roster: "TEXT NOT NULL",
+      plan: "TEXT",
+      createdAt: "TEXT NOT NULL",
+      updatedAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_teams_dialogue ON teams(dialogueId)",
+      "CREATE INDEX IF NOT EXISTS idx_teams_name ON teams(name)",
+    ],
+  },
+  // Shared agent-facing blackboard: structured work notes tagged by author.
+  // Operational context for the team — durable knowledge belongs in
+  // projectMemory instead. expiresAt is reserved for TTL compaction.
+  teamBlackboard: {
+    columns: {
+      id: "TEXT PRIMARY KEY",
+      teamId: "TEXT NOT NULL",
+      author: "TEXT NOT NULL",
+      kind: "TEXT NOT NULL DEFAULT 'note'",
+      title: "TEXT",
+      body: "TEXT NOT NULL",
+      refs: "TEXT",
+      status: "TEXT NOT NULL DEFAULT 'open'",
+      createdAt: "TEXT NOT NULL",
+      expiresAt: "TEXT",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_tbb_team ON teamBlackboard(teamId, createdAt DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_tbb_author ON teamBlackboard(teamId, author)",
+    ],
+  },
+  // Addressed mail between team members. `toAgent` is a member name or the
+  // literal "all" for broadcasts; "lead" is resolved to the lead's name at
+  // send time so reads never need alias handling.
+  teamInbox: {
+    columns: {
+      id: "TEXT PRIMARY KEY",
+      teamId: "TEXT NOT NULL",
+      toAgent: "TEXT NOT NULL",
+      fromAgent: "TEXT NOT NULL",
+      kind: "TEXT NOT NULL DEFAULT 'message'",
+      body: "TEXT NOT NULL",
+      refs: "TEXT",
+      status: "TEXT NOT NULL DEFAULT 'pending'",
+      createdAt: "TEXT NOT NULL",
+      readAt: "TEXT",
+      answeredAt: "TEXT",
+      // Broadcasts (toAgent='all') stay pending until every roster member has
+      // read them; readBy tracks who already has (JSON array of agent names).
+      readBy: "TEXT",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_ti_team_to ON teamInbox(teamId, toAgent, status)",
+      "CREATE INDEX IF NOT EXISTS idx_ti_team_created ON teamInbox(teamId, createdAt DESC)",
     ],
   },
   requestDetails: {

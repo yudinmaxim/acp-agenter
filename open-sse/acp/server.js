@@ -32,6 +32,8 @@ import { addTurnMemory, digestMemory } from "../../src/lib/db/repos/projectMemor
 import { buildRelevantMemoryBlock } from "../../src/lib/memory/relevantMemory.js";
 import { ensureStructureMemory } from "../../src/lib/memory/projectScanner.js";
 import { memoryMcpTarget } from "../../src/lib/mcp/memoryTarget.js";
+import { teamMcpTarget } from "../../src/lib/mcp/teamTarget.js";
+import { getTeamByDialogueId, resolveTeamAgent } from "../../src/lib/db/repos/teamRepo.js";
 import { isBuiltinMcpEnabled } from "../../src/lib/mcp/builtinMcp.js";
 import { buildMcpProxyTargets } from "../../src/lib/mcp/proxyTargets.js";
 
@@ -69,7 +71,11 @@ const PROTOCOL_VERSION = 1;
 // opt-in host-runner stdio plugin. Caller- or client-supplied servers come
 // first and win name collisions; everything is fail-open so MCP setup can
 // never break session setup.
-async function withRouterMcp(mcpServers, cwd) {
+//
+// `dialogueId`/`provider` enable the team MCP: when the dialogue has an
+// agent team, the session gets a team endpoint scoped to the roster member
+// this provider maps to (blackboard + mail tools).
+async function withRouterMcp(mcpServers, cwd, { dialogueId = null, provider = null } = {}) {
   const list = Array.isArray(mcpServers) ? [...mcpServers] : [];
   const seen = new Set(list.map((s) => s?.name).filter(Boolean));
   const push = (target) => {
@@ -83,6 +89,14 @@ async function withRouterMcp(mcpServers, cwd) {
       push(memoryMcpTarget({ projectRoot: cwd || null }));
     }
   } catch { /* memory MCP is optional */ }
+  try {
+    if (dialogueId && (await isBuiltinMcpEnabled("team"))) {
+      const team = await getTeamByDialogueId(dialogueId);
+      if (team) {
+        push(teamMcpTarget({ teamId: team.id, agent: resolveTeamAgent(team, { provider }) || provider }));
+      }
+    }
+  } catch { /* team MCP is optional */ }
   try {
     for (const target of await buildMcpProxyTargets()) push(target);
   } catch { /* registry MCP must never break session setup */ }
@@ -536,7 +550,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
   // (Re)attach a live child to a dialogue that has none — after session/load
   // restored it from the DB, or when the active child died. The external
   // sessionId never changes; only the internal child is (re)opened.
-  async function ensureActiveChild(dialogue) {
+  async function ensureActiveChild(dialogue, sessionId = null) {
     if (dialogue.child) return;
     if (!dialogue.provider) throw new Error("dialogue has no provider");
     const cached = pickChild(dialogue, dialogue.provider);
@@ -554,7 +568,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     // session/new inside the factory.
     const resumeSessionId = dialogue.childSessions?.[dialogue.provider]?.childSessionId || null;
     const executionMode = dialogue.executionMode || "development";
-    const child = await openChild({ cwd: dialogue.cwd, mcpServers: await withRouterMcp(dialogue.clientMcpServers || [], dialogue.cwd), model, resumeSessionId, executionMode });
+    const child = await openChild({ cwd: dialogue.cwd, mcpServers: await withRouterMcp(dialogue.clientMcpServers || [], dialogue.cwd, { dialogueId: sessionId, provider: dialogue.provider }), model, resumeSessionId, executionMode });
     if (!child?.sessionId) throw new Error(`target ACP provider ${dialogue.provider} failed to create session`);
     dialogue.child = child;
     dialogue.executionModeNative = Boolean(child.sessionMode?.values?.[executionMode]);
@@ -702,7 +716,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     const cancelSeqAtEntry = dialogue.cancelSeq || 0;
 
     try {
-      await ensureActiveChild(dialogue);
+      await ensureActiveChild(dialogue, sessionId);
     } catch (err) {
       return fail(id, INTERNAL_ERROR, `failed to (re)open child session: ${err?.message || err}`);
     }
@@ -1242,7 +1256,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
           } else {
             const resumeSessionId = dialogue.childSessions?.[provider]?.childSessionId || null;
             const executionMode = dialogue.executionMode || "development";
-            const nextChild = await openChild({ cwd: dialogue.cwd, mcpServers: await withRouterMcp(dialogue.clientMcpServers || [], dialogue.cwd), model: value, resumeSessionId, executionMode });
+            const nextChild = await openChild({ cwd: dialogue.cwd, mcpServers: await withRouterMcp(dialogue.clientMcpServers || [], dialogue.cwd, { dialogueId: sessionId, provider }), model: value, resumeSessionId, executionMode });
             if (!nextChild?.sessionId) throw new Error(`target ACP provider ${provider} failed to create session`);
             dialogue.child = nextChild;
             dialogue.provider = nextChild.provider || provider;
