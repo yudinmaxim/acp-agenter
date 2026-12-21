@@ -77,6 +77,7 @@ const DEFAULT_SETTINGS = {
   // Dashboard toggles for the MCP servers the router injects into agent
   // sessions itself (project memory, sqlang, host runner). Missing key = on.
   acpBuiltinMcp: { memory: true, sqlang: true, hostrunner: true },
+  memory: { embeddingModel: "", embeddingDimensions: null },
 };
 
 async function readRaw() {
@@ -123,15 +124,33 @@ export async function getSettings() {
 export async function updateSettings(updates) {
   const db = await getAdapter();
   let next;
+  let previous;
   db.transaction(function () {
     const row = db.get(`SELECT data FROM settings WHERE id = 1`);
     const current = row ? parseJson(row.data, {}) : {};
+    previous = current;
     next = { ...current, ...updates };
+    if (Object.prototype.hasOwnProperty.call(updates, "memory")) {
+      next.memory = { ...(current.memory || {}), ...(updates.memory || {}) };
+    }
     db.run(
       `INSERT INTO settings(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
       [stringifyJson(next)],
     );
   });
+  if (Object.prototype.hasOwnProperty.call(updates, "memory")) {
+    const mergedMemory = { embeddingModel: "", ...(next?.memory || {}) };
+    const oldMemory = { embeddingModel: "", ...(previous?.memory || {}) };
+    if (mergedMemory.embeddingModel !== oldMemory.embeddingModel) {
+      try {
+        if (mergedMemory.embeddingModel) {
+          db.run("DELETE FROM projectMemoryEmbeddings WHERE model != ?", [mergedMemory.embeddingModel]);
+        } else {
+          db.run("DELETE FROM projectMemoryEmbeddings");
+        }
+      } catch {}
+    }
+  }
   return mergeWithDefaults(next);
 }
 

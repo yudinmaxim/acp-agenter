@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Badge, Button, Card, ConfirmModal, Input, Select, Toggle } from "@/shared/components";
+import { PROVIDER_MODELS, getModelKind } from "@/shared/constants/models.js";
 import {
   ALL_MEMORY_KINDS,
   MEMORY_KIND_DESCRIPTIONS,
@@ -43,6 +44,11 @@ const addKindOptions = PROJECT_MEMORY_KINDS.map((kind) => ({
   label: `${kind} — ${MEMORY_KIND_DESCRIPTIONS[kind] || ""}`,
 }));
 
+const EMBEDDING_MODEL_OPTIONS = Object.entries(PROVIDER_MODELS).flatMap(([provider, models]) =>
+  models.filter((model) => getModelKind(model) === "embedding")
+    .map((model) => ({ value: `${provider}/${model.id}`, label: `${provider}/${model.id}` })),
+).sort((a, b) => a.label.localeCompare(b.label));
+
 function formatTime(value) {
   if (!value) return "";
   const date = new Date(value);
@@ -77,7 +83,75 @@ export default function MemoryClient() {
   const [cleanupConfirm, setCleanupConfirm] = useState(false);
   const [notice, setNotice] = useState("");
   const [rowBusy, setRowBusy] = useState({});
+  const [embeddingModel, setEmbeddingModel] = useState("");
+  const [embeddingStatus, setEmbeddingStatus] = useState({ indexed: 0, total: 0 });
+  const [embeddingBusy, setEmbeddingBusy] = useState(false);
+  const [reindexAfterId, setReindexAfterId] = useState(0);
   const requestSeq = useRef(0);
+
+  const loadEmbeddingStatus = useCallback(async () => {
+    try {
+      const res = await fetch("/api/project-memory/embeddings");
+      const data = await res.json();
+      if (res.ok) {
+        setEmbeddingModel(data.model || "");
+        setEmbeddingStatus({ indexed: data.indexed || 0, total: data.total || 0 });
+        setReindexAfterId(data.nextAfterId || 0);
+      }
+    } catch { /* optional feature status */ }
+  }, []);
+
+  useEffect(() => { void loadEmbeddingStatus(); }, [loadEmbeddingStatus]);
+
+  const saveEmbeddingModel = async () => {
+    setEmbeddingBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/project-memory/embeddings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: embeddingModel }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      setEmbeddingModel(data.model || "");
+      await loadEmbeddingStatus();
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally { setEmbeddingBusy(false); }
+  };
+
+  const reindexEmbeddings = async () => {
+    setEmbeddingBusy(true);
+    setError("");
+    try {
+      let afterId = reindexAfterId;
+      let indexed = 0;
+      let failed = 0;
+      while (true) {
+        const res = await fetch("/api/project-memory/embeddings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ afterId }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        if (data.done) break;
+        afterId = data.afterId;
+        indexed += data.indexed || 0;
+        failed += data.failed || 0;
+        setReindexAfterId(afterId);
+        setEmbeddingStatus((current) => ({
+          ...current,
+          indexed: current.indexed + (data.indexed || 0),
+        }));
+      }
+      setNotice(`Embedding index updated: ${indexed} indexed, ${failed} failed.`);
+      await loadEmbeddingStatus();
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally { setEmbeddingBusy(false); }
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query.trim()), 300);
@@ -329,6 +403,24 @@ export default function MemoryClient() {
               onChange={setShowAll}
               label="Show archived / non-active"
             />
+          </div>
+        </div>
+      </Card>
+
+      <Card title="Semantic search" subtitle="Optional hybrid vector + full-text retrieval">
+        <div className="space-y-3">
+          <Select
+            label="Embedding model"
+            value={embeddingModel}
+            onChange={(e) => setEmbeddingModel(e?.target?.value ?? e)}
+            options={[{ value: "", label: "Disabled — full-text only" }, ...EMBEDDING_MODEL_OPTIONS]}
+          />
+          <p className="text-xs text-text-muted">
+            Uses your configured provider connection. Empty keeps full-text search only. Current index: {embeddingStatus.indexed}/{embeddingStatus.total}.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" loading={embeddingBusy} onClick={saveEmbeddingModel}>Save model</Button>
+            <Button size="sm" variant="secondary" loading={embeddingBusy} disabled={!embeddingModel} onClick={reindexEmbeddings}>Reindex memory</Button>
           </div>
         </div>
       </Card>

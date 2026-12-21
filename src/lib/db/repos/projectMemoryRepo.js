@@ -14,6 +14,7 @@ import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 import { redactSecrets } from "../../secretRedaction.js";
 import { isLowValuePrompt, isLowValueTurnRow } from "../../memory/turnFilter.js";
+import { cosineSimilarity, embedMemoryText } from "../../memory/embeddings.js";
 
 const SCOPES = new Set(["project", "thread"]);
 const FTS_MIN_TOKEN = 3;
@@ -40,6 +41,33 @@ function rowToMemory(row) {
 
 function now() {
   return new Date().toISOString();
+}
+
+function embeddingText(title, content) {
+  return [title, content].filter(Boolean).join("\n\n").slice(0, 12_000);
+}
+
+async function indexMemoryEmbedding(id, title, content, expectedUpdatedAt) {
+  try {
+    const result = await embedMemoryText(embeddingText(title, content));
+    const db = await getAdapter();
+    const current = db.get("SELECT updatedAt FROM projectMemory WHERE id = ?", [id]);
+    if (!current || current.updatedAt !== expectedUpdatedAt) return;
+    if (!result) {
+      db.run("DELETE FROM projectMemoryEmbeddings WHERE memoryId = ?", [id]);
+      return;
+    }
+    db.run(
+      `INSERT INTO projectMemoryEmbeddings(memoryId, model, dimensions, embedding, updatedAt)
+       VALUES(?,?,?,?,?) ON CONFLICT(memoryId) DO UPDATE SET model=excluded.model,
+       dimensions=excluded.dimensions, embedding=excluded.embedding, updatedAt=excluded.updatedAt`,
+      [id, result.model, result.vector.length, JSON.stringify(result.vector), now()],
+    );
+  } catch (error) {
+    // Embeddings are an optional search accelerator. Provider/account failures
+    // must not make memory writes or agent turns fail.
+    console.warn(`[Memory] embedding index failed for #${id}: ${error?.message || error}`);
+  }
 }
 
 /**
@@ -97,6 +125,10 @@ export async function addMemory({
     id = r.lastInsertRowid;
   }
 
+  // A stale vector must never survive a failed/disabled re-embedding after
+  // memory content changes.
+  db.run("DELETE FROM projectMemoryEmbeddings WHERE memoryId = ?", [id]);
+
   if (await ensureFts(db)) {
     // Keep the FTS row in sync: delete-then-insert is simplest and correct
     // for both the insert and update paths (FTS5 has no UPDATE).
@@ -104,6 +136,9 @@ export async function addMemory({
     db.run("INSERT INTO projectMemoryFts(rowid, project_root, title, content) VALUES (?,?,?,?)",
       [id, projectRoot, cleanTitle, cleanContent]);
   }
+  // Start after the durable write; do not make a conversation wait for a
+  // provider call. The promise has its own catch/fail-open boundary.
+  void indexMemoryEmbedding(id, cleanTitle, cleanContent, ts);
   return { id };
 }
 
@@ -162,6 +197,7 @@ export async function searchMemory({ projectRoot, q, scope = null, kinds = null,
 
   const ftsOk = await ensureFts(db);
   const match = ftsOk ? buildMatchQuery(q) : null;
+  let lexicalRows = [];
 
   // FTS path: project_root is a column inside the FTS table itself.
   if (match) {
@@ -184,17 +220,95 @@ export async function searchMemory({ projectRoot, q, scope = null, kinds = null,
          ORDER BY score LIMIT ?`,
         [match, projectRoot, ...extraParams, lim],
       );
-      return rows.map((r) => ({ ...rowToMemory(r), score: r.score }));
+      lexicalRows = rows.map((r) => ({ ...rowToMemory(r), score: r.score, searchSource: "fts" }));
     } catch { /* fall through to LIKE */ }
   }
 
   // LIKE fallback — also covers queries with no ≥3-char tokens.
-  const like = `%${String(q || "").replace(/[%_]/g, "")}%`;
+  if (!lexicalRows.length) {
+    const like = `%${String(q || "").replace(/[%_]/g, "")}%`;
+    const rows = db.all(
+      `SELECT * FROM projectMemory WHERE ${where} AND (title LIKE ? OR content LIKE ?) ORDER BY updatedAt DESC LIMIT ?`,
+      [...params, like, like, lim],
+    );
+    lexicalRows = rows.map((row) => ({ ...rowToMemory(row), searchSource: "fts" }));
+  }
+
+  const { getSettings } = await import("./settingsRepo.js");
+  const embeddingSetting = (await getSettings()).memory?.embeddingModel?.trim();
+  if (!embeddingSetting || !String(q || "").trim()) return lexicalRows;
+  try {
+    const queryEmbedding = await embedMemoryText(String(q).slice(0, 12_000), embeddingSetting, { timeoutMs: 4_000 });
+    if (!queryEmbedding) return lexicalRows;
+    const candidates = db.all(
+      `SELECT m.*, e.embedding AS vectorJson FROM projectMemory m
+       JOIN projectMemoryEmbeddings e ON e.memoryId=m.id
+       WHERE ${where} AND e.model=? AND e.dimensions=?`,
+      [...params, queryEmbedding.model, queryEmbedding.vector.length],
+    );
+    const vectorRows = candidates
+      .map((row) => {
+        let vector;
+        try { vector = JSON.parse(row.vectorJson); } catch { return null; }
+        const score = cosineSimilarity(queryEmbedding.vector, vector);
+        return score == null ? null : { ...rowToMemory(row), score, searchSource: "vector" };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, lim);
+
+    // Reciprocal-rank fusion avoids comparing unrelated cosine and BM25 scales.
+    const merged = new Map();
+    const addRanked = (rows, weight) => rows.forEach((row, index) => {
+      const current = merged.get(row.id) || { ...row, score: 0, searchSources: [] };
+      current.score += weight / (60 + index + 1);
+      if (!current.searchSources.includes(row.searchSource)) current.searchSources.push(row.searchSource);
+      merged.set(row.id, current);
+    });
+    addRanked(vectorRows, 1);
+    addRanked(lexicalRows, 1);
+    return [...merged.values()].sort((a, b) => b.score - a.score).slice(0, lim);
+  } catch (error) {
+    console.warn(`[Memory] vector search unavailable; using FTS: ${error?.message || error}`);
+    return lexicalRows;
+  }
+}
+
+/** Rebuild embeddings for active and archived rows, sequentially to limit provider load. */
+export async function reindexMemoryEmbeddings({ afterId = 0, projectRoot = null } = {}) {
+  const db = await getAdapter();
+  const { getSettings } = await import("./settingsRepo.js");
+  const model = (await getSettings()).memory?.embeddingModel || "";
+  if (!model) throw new Error("Embedding model is disabled");
+  const filters = ["m.id>?", "e.memoryId IS NULL"];
+  const params = [model, Math.max(0, Number(afterId) || 0)];
+  if (projectRoot) { filters.push("m.projectRoot=?"); params.push(projectRoot); }
   const rows = db.all(
-    `SELECT * FROM projectMemory WHERE ${where} AND (title LIKE ? OR content LIKE ?) ORDER BY updatedAt DESC LIMIT ?`,
-    [...params, like, like, lim],
+    `SELECT m.id,m.title,m.content FROM projectMemory m
+     LEFT JOIN projectMemoryEmbeddings e ON e.memoryId=m.id AND e.model=?
+     WHERE ${filters.join(" AND ")} ORDER BY m.id LIMIT 1`,
+    params,
   );
-  return rows.map(rowToMemory);
+  const row = rows[0];
+  if (!row) return { done: true, afterId: Math.max(0, Number(afterId) || 0), indexed: 0, failed: 0 };
+  try {
+    const result = await embedMemoryText(embeddingText(row.title, row.content));
+    if (!result) throw new Error("Embedding model is disabled");
+    const current = db.get("SELECT title,content FROM projectMemory WHERE id=?", [row.id]);
+    if (!current || current.title !== row.title || current.content !== row.content) {
+      return { done: false, afterId: row.id, indexed: 0, failed: 0 };
+    }
+    db.run(
+      `INSERT INTO projectMemoryEmbeddings(memoryId,model,dimensions,embedding,updatedAt) VALUES(?,?,?,?,?)
+       ON CONFLICT(memoryId) DO UPDATE SET model=excluded.model,dimensions=excluded.dimensions,
+       embedding=excluded.embedding,updatedAt=excluded.updatedAt`,
+      [row.id, result.model, result.vector.length, JSON.stringify(result.vector), now()],
+    );
+    return { done: false, afterId: row.id, indexed: 1, failed: 0 };
+  } catch (error) {
+    console.warn(`[Memory] reindex failed for #${row.id}: ${error?.message || error}`);
+    return { done: false, afterId: row.id, indexed: 0, failed: 1, lastError: String(error?.message || error) };
+  }
 }
 
 export async function listMemory({ projectRoot, scope = null, kind = null, status = "active", limit = 100 } = {}) {
@@ -232,6 +346,7 @@ export async function updateMemoryStatus(id, status) {
 export async function removeMemory(id) {
   const db = await getAdapter();
   db.run("DELETE FROM projectMemory WHERE id = ?", [id]);
+  db.run("DELETE FROM projectMemoryEmbeddings WHERE memoryId = ?", [id]);
   if (await ensureFts(db)) {
     try { db.run("DELETE FROM projectMemoryFts WHERE rowid = ?", [id]); } catch {}
   }

@@ -356,18 +356,33 @@ export default function HostRunnerClient() {
           approvedAt: new Date().toISOString(),
         },
       };
+      // Make the approved command available in the regular editor as well.
+      // The exact approval remains the authorization for this request; the
+      // generated whitelist entry is fixed-argv by default and scoped to cwd.
+      const tools = { ...config.tools };
+      if (!tools[req.tool] && TOOL_NAME_RE.test(req.tool || "")) {
+        tools[req.tool] = {
+          argv,
+          enabled: true,
+          allowArgs: false,
+          timeoutMs: config.defaultTimeoutMs ?? 900000,
+          description: `Команда из согласованного запроса ${req.fingerprint.slice(0, 12)}`,
+          ...(req.cwd ? { allowedCwd: [req.cwd] } : {}),
+        };
+      }
       const res = await fetch("/api/host-runner/config", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          config: { ...config, approvedRequests },
+          config: { ...config, approvedRequests, tools },
           password,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Не удалось одобрить запрос");
       setConfig(data.config);
-      notify.success("Запрос одобрен — агент может повторить вызов");
+      setDirty(false);
+      notify.success("Запрос одобрен — команда добавлена в настройки");
       setRefreshKey((k) => k + 1);
     } catch (error) {
       setFormError(error.message);
