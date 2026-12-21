@@ -62,7 +62,10 @@ describe("team MCP JSON-RPC core", () => {
     expect(init.result.serverInfo.name).toBe("acp-agenter-team");
     const list = await mcp.handleTeamMcpPayload(rpc(2, "tools/list"));
     const names = list.result.tools.map((t) => t.name);
-    expect(names).toEqual(["team_post", "team_inbox", "team_send", "team_status", "team_board"]);
+    expect(names).toEqual([
+      "team_post", "team_inbox", "team_send", "team_delegate", "team_assign",
+      "team_done", "team_status", "team_board",
+    ]);
   });
 
   it("tools/call without team context errors cleanly", async () => {
@@ -122,5 +125,51 @@ describe("team tools", () => {
     expect(res.result.isError).toBeFalsy();
     const board = await call(31, "team_board", {}, { teamId: team.id, agent: "lead" });
     expect(board.result.content[0].text).toContain("[note] builder");
+  });
+
+  it("team_delegate is lead-only, creates step + task mail; team_done closes it", async () => {
+    const team = await makeTeam();
+
+    // Non-lead cannot delegate.
+    const denied = await call(40, "team_delegate", { agent: "reviewer", brief: "check it" }, { teamId: team.id, agent: "builder" });
+    expect(denied.result.isError).toBe(true);
+    expect(denied.result.content[0].text).toContain("lead-only");
+
+    // Lead delegates to builder.
+    const del = await call(41, "team_delegate", { agent: "builder", brief: "implement calendar grid", deps: ["design"] }, { teamId: team.id, agent: "lead" });
+    expect(del.result.isError).toBeFalsy();
+    const delParsed = JSON.parse(del.result.content[0].text);
+    expect(delParsed.to).toBe("builder");
+    expect(delParsed.stepId).toBeTruthy();
+
+    // Assignee sees the task mail.
+    const inbox = await call(42, "team_inbox", {}, { teamId: team.id, agent: "builder" });
+    expect(inbox.result.content[0].text).toContain("implement calendar grid");
+    expect(inbox.result.content[0].text).toContain("task");
+
+    // Plan shows up in team_status.
+    const status = await call(43, "team_status", {}, { teamId: team.id, agent: "lead" });
+    const statusParsed = JSON.parse(status.result.content[0].text);
+    expect(statusParsed.plan.open).toBe(1);
+    expect(statusParsed.plan.steps[0].agent).toBe("builder");
+
+    // Builder finishes — step closes, summary hits the board.
+    const done = await call(44, "team_done", { summary: "grid done, tests pass" }, { teamId: team.id, agent: "builder" });
+    const doneParsed = JSON.parse(done.result.content[0].text);
+    expect(doneParsed.closedSteps).toBe(1);
+
+    const statusAfter = await call(45, "team_status", {}, { teamId: team.id, agent: "lead" });
+    expect(JSON.parse(statusAfter.result.content[0].text).plan.open).toBe(0);
+    const board = await call(46, "team_board", { query: "grid done" }, { teamId: team.id, agent: "lead" });
+    expect(board.result.content[0].text).toContain("grid done, tests pass");
+  });
+
+  it("team_delegate rejects self-assignment and unknown members", async () => {
+    const team = await makeTeam();
+    const self = await call(50, "team_delegate", { agent: "lead", brief: "x" }, { teamId: team.id, agent: "lead" });
+    expect(self.result.isError).toBe(true);
+    const ghost = await call(51, "team_delegate", { agent: "nobody", brief: "x" }, { teamId: team.id, agent: "lead" });
+    expect(ghost.result.isError).toBe(true);
+    expect(ghost.result.content[0].text).toContain("unknown assignee");
   });
 });

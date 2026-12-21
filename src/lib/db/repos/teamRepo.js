@@ -121,6 +121,7 @@ export async function deleteTeam(id) {
   const db = await getAdapter();
   db.run("DELETE FROM teamBlackboard WHERE teamId = ?", [id]);
   db.run("DELETE FROM teamInbox WHERE teamId = ?", [id]);
+  db.run("DELETE FROM teamPlanSteps WHERE teamId = ?", [id]);
   db.run("DELETE FROM teams WHERE id = ?", [id]);
 }
 
@@ -283,4 +284,75 @@ export async function getTeamStats({ teamId } = {}) {
     blackboardEntries: Number(blackboard?.n) || 0,
     inboxPending: await inboxPendingCounts({ teamId }),
   };
+}
+
+// ─── Plan steps ─────────────────────────────────────────────────────
+// Created by team_delegate (lead) — the runtime wakes the assignee through
+// a kind='task' inbox message, so a step row and its mail always pair up.
+
+const PLAN_STEP_STATUSES = new Set(["assigned", "active", "done", "blocked", "cancelled"]);
+
+function rowToPlanStep(row) {
+  if (!row) return null;
+  return { ...row, deps: parseJson(row.deps, []) };
+}
+
+export async function addPlanStep({ teamId, agent, brief, deps = null, createdBy }) {
+  const cleanBrief = cleanText(brief);
+  if (!teamId || !agent || !cleanBrief || !createdBy) {
+    throw new Error("addPlanStep requires teamId, agent, brief and createdBy");
+  }
+  const depList = Array.isArray(deps)
+    ? deps.filter((d) => typeof d === "string" && d.trim()).map((d) => d.trim()).slice(0, 20)
+    : [];
+  const db = await getAdapter();
+  const id = randomUUID();
+  const ts = now();
+  db.run(
+    `INSERT INTO teamPlanSteps(id, teamId, agent, brief, deps, status, createdBy, createdAt, updatedAt)
+     VALUES(?,?,?,?,?, 'assigned', ?,?,?)`,
+    [id, teamId, agent, cleanBrief, depList.length ? stringifyJson(depList) : null, createdBy, ts, ts],
+  );
+  return rowToPlanStep(db.get("SELECT * FROM teamPlanSteps WHERE id = ?", [id]));
+}
+
+export async function listPlanSteps({ teamId, status = null } = {}) {
+  const db = await getAdapter();
+  const where = ["teamId = ?"];
+  const params = [teamId];
+  if (status) { where.push("status = ?"); params.push(status); }
+  const rows = db.all(
+    `SELECT * FROM teamPlanSteps WHERE ${where.join(" AND ")}
+     ORDER BY createdAt ASC, id ASC LIMIT 500`,
+    params,
+  );
+  return rows.map(rowToPlanStep);
+}
+
+export async function updatePlanStepStatus({ teamId, id, status, agent = null }) {
+  if (!PLAN_STEP_STATUSES.has(status)) {
+    throw new Error(`invalid plan step status: ${status}`);
+  }
+  const db = await getAdapter();
+  const sets = ["status = ?", "updatedAt = ?"];
+  const params = [status, now()];
+  if (agent) { sets.push("agent = ?"); params.push(agent); }
+  params.push(id, teamId);
+  const res = db.run(
+    `UPDATE teamPlanSteps SET ${sets.join(", ")} WHERE id = ? AND teamId = ?`,
+    params,
+  );
+  return res.changes > 0 ? rowToPlanStep(db.get("SELECT * FROM teamPlanSteps WHERE id = ?", [id])) : null;
+}
+
+/** Mark every open step assigned to `agent` as done — team_done semantics. */
+export async function completePlanStepsForAgent({ teamId, agent } = {}) {
+  const db = await getAdapter();
+  const ts = now();
+  const res = db.run(
+    `UPDATE teamPlanSteps SET status = 'done', updatedAt = ?
+     WHERE teamId = ? AND agent = ? AND status IN ('assigned','active')`,
+    [ts, teamId, agent],
+  );
+  return res.changes || 0;
 }

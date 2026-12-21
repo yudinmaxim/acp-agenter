@@ -1017,7 +1017,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
         ? [{ type: "text", text: `${context}\n\n[User request — addressed to you as "${member.name}"]\n${taskText}` }]
         : [{
             type: "text",
-            text: `${context}\n\n[Team mail] You have ${mail.length} new message(s), already marked read:\n\n${mail.map(formatMailMessage).join("\n\n---\n\n")}\n\nReply to senders with team_send (kind 'answer' for requests) and post outcomes with team_post.`,
+            text: `${context}\n\n[Team mail] You have ${mail.length} new message(s), already marked read:\n\n${mail.map(formatMailMessage).join("\n\n---\n\n")}\n\nReply to senders with team_send (kind 'answer' for requests); for 'task' mail finish the work and call team_done with a summary; post outcomes with team_post.`,
           }];
 
       const accountingModel = member.model || member.provider || "default";

@@ -315,7 +315,7 @@ export async function runTeamDialoguePrompt({
       const mailText = mail.map(formatMailMessage).join("\n\n---\n\n");
       blocks.push({
         type: "text",
-        text: `${context}\n\n[Team mail] You have ${mail.length} new message(s), already marked read:\n\n${mailText}\n\nReply to senders with team_send (kind 'answer' for requests) and post outcomes with team_post.`,
+        text: `${context}\n\n[Team mail] You have ${mail.length} new message(s), already marked read:\n\n${mailText}\n\nReply to senders with team_send (kind 'answer' for requests); for 'task' mail finish the work and call team_done with a summary; post outcomes with team_post.`,
       });
     }
 

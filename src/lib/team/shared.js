@@ -87,8 +87,11 @@ export async function buildMemberContext(team, member) {
     `[Team "${team.name}"] You are "${member.name}" (provider ${member.provider}).`,
     `Members: ${(team.roster || []).map((m) => `${m.name} (${m.provider})`).join(", ")}.`,
     team.lead ? `Lead: ${team.lead}.` : "No lead — the user dispatches directly.",
-    "Coordinate through the acp-agenter-team MCP tools: team_post for shared findings, team_send for addressed mail, team_inbox to check mail, team_board to read the blackboard.",
+    "Coordinate through the acp-agenter-team MCP tools: team_post for shared findings, team_send for addressed mail, team_inbox to check mail, team_board to read the blackboard, team_done to close your assignments.",
   ];
+  if (member.name === team.lead) {
+    lines.push("You are the lead: decompose work and assign subtasks with team_delegate(agent, brief) — the assignee is woken automatically. Close the loop when their reports come back via mail/blackboard.");
+  }
   if (member.rolePrompt) {
     lines.push(`Your role: ${member.rolePrompt}`);
   }

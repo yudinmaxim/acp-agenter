@@ -3,7 +3,7 @@
 // pre-change safety backup in migrate.js: when the stored version is lower,
 // one lightweight DB backup is taken before applying schema changes. Forgetting
 // to bump only skips that backup — it does NOT break the additive auto-sync.
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -285,6 +285,25 @@ export const TABLES = {
     indexes: [
       "CREATE INDEX IF NOT EXISTS idx_ti_team_to ON teamInbox(teamId, toAgent, status)",
       "CREATE INDEX IF NOT EXISTS idx_ti_team_created ON teamInbox(teamId, createdAt DESC)",
+    ],
+  },
+  // Plan steps created by team_delegate: {agent, brief, deps[]} ordered by
+  // creation. Status lifecycle: assigned → done (team_done) / cancelled.
+  teamPlanSteps: {
+    columns: {
+      id: "TEXT PRIMARY KEY",
+      teamId: "TEXT NOT NULL",
+      agent: "TEXT NOT NULL",
+      brief: "TEXT NOT NULL",
+      deps: "TEXT",
+      status: "TEXT NOT NULL DEFAULT 'assigned'",
+      createdBy: "TEXT NOT NULL",
+      createdAt: "TEXT NOT NULL",
+      updatedAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_tps_team ON teamPlanSteps(teamId, createdAt)",
+      "CREATE INDEX IF NOT EXISTS idx_tps_agent ON teamPlanSteps(teamId, agent, status)",
     ],
   },
   requestDetails: {

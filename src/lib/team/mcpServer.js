@@ -5,9 +5,9 @@
 // resolved from the `team`/`agent` query params baked into the mcpServers URL
 // at session/new time — authorship is server-side, never agent-supplied.
 //
-// Tools are the P0 surface: blackboard posts, addressed mail, status. Task
-// assignment (team_assign/team_delegate), file claims and team_done arrive
-// with the orchestration runtime in later phases.
+// Tools are the P0+P3 surface: blackboard posts, addressed mail, status,
+// lead delegation (team_delegate/team_assign → plan step + task mail) and
+// team_done. File claims arrive with the parallel-edit phase.
 
 import {
   getTeamById,
@@ -18,6 +18,10 @@ import {
   listPendingInbox,
   markInboxRead,
   getTeamStats,
+  addPlanStep,
+  listPlanSteps,
+  updatePlanStepStatus,
+  completePlanStepsForAgent,
 } from "../db/repos/teamRepo.js";
 
 export const TEAM_MCP_SERVER_NAME = "acp-agenter-team";
@@ -29,7 +33,7 @@ const BOARD_DEFAULT_LIMIT = 10;
 const SEARCH_DEFAULT_LIMIT = 8;
 
 const BOARD_KINDS = new Set(["plan", "status", "question", "answer", "artifact", "decision", "note"]);
-const INBOX_KINDS = new Set(["message", "request", "answer"]);
+const INBOX_KINDS = new Set(["message", "request", "answer", "task"]);
 const BROADCAST_ALIASES = new Set(["all", "team", "broadcast", "everyone"]);
 
 function textResult(text, isError = false) {
@@ -87,6 +91,51 @@ const TOOLS = [
         refs: { type: "array", items: { type: "string" }, description: "Related file paths or entry ids." },
       },
       required: ["to", "body"],
+    },
+  },
+  {
+    name: "team_delegate",
+    description:
+      "LEAD ONLY: assign a subtask to a teammate. Creates a plan step and sends the " +
+      "assignee a 'task' mail — the runtime wakes them automatically after the " +
+      "current turn. 'agent' = roster member name, 'brief' = self-contained task " +
+      "description (they see only this plus the blackboard, not your transcript), " +
+      "'deps' = optional list of step/agent names this depends on.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        agent: { type: "string", description: "Roster member name (or provider id)." },
+        brief: { type: "string", description: "Self-contained task brief for the assignee." },
+        deps: { type: "array", items: { type: "string" }, description: "Optional dependencies (step ids or names)." },
+      },
+      required: ["agent", "brief"],
+    },
+  },
+  {
+    name: "team_assign",
+    description: "Alias of team_delegate — same lead-only task assignment.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        agent: { type: "string" },
+        brief: { type: "string" },
+        deps: { type: "array", items: { type: "string" } },
+      },
+      required: ["agent", "brief"],
+    },
+  },
+  {
+    name: "team_done",
+    description:
+      "Signal that your assigned work is finished. Marks your open plan steps done " +
+      "and posts a status note to the blackboard. 'summary' is a one-paragraph " +
+      "result for the team; 'stepId' optionally closes one specific step.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        summary: { type: "string", description: "What was accomplished (posted to blackboard)." },
+        stepId: { type: "string", description: "Optional specific plan step id to close." },
+      },
     },
   },
   {
@@ -206,14 +255,90 @@ async function callTool(name, args = {}, ctx) {
         return textResult(entries.map(formatBoardEntry).join("\n\n---\n\n"));
       }
 
+      case "team_delegate":
+      case "team_assign": {
+        // Delegation is the lead's job — without a lead the user dispatches
+        // directly via @mentions, so members get a pointer instead.
+        if (!team.lead || author !== team.lead) {
+          return textResult(
+            `team_delegate is lead-only — ask ${team.lead || "the user"} to assign work, or use team_send kind='request'`,
+            true,
+          );
+        }
+        const wanted = String(args.agent || "").trim();
+        const assignee = (team.roster || []).find((m) => m.name === wanted || m.provider === wanted);
+        if (!assignee) {
+          return textResult(`unknown assignee "${wanted}" — use a roster member name (${(team.roster || []).map((m) => m.name).join(", ")})`, true);
+        }
+        if (assignee.name === author) {
+          return textResult("cannot delegate to yourself — do the work or delegate to a teammate", true);
+        }
+        const brief = typeof args.brief === "string" ? args.brief.trim() : "";
+        if (!brief) return textResult("team_delegate requires a non-empty 'brief'", true);
+        const step = await addPlanStep({
+          teamId: team.id,
+          agent: assignee.name,
+          brief,
+          deps: args.deps,
+          createdBy: author,
+        });
+        const depNote = Array.isArray(step.deps) && step.deps.length ? `\nDependencies: ${step.deps.join(", ")}` : "";
+        const msg = await addInboxMessage({
+          teamId: team.id,
+          toAgent: assignee.name,
+          fromAgent: author,
+          kind: "task",
+          body: `[Plan step ${String(step.id).slice(0, 8)}] ${brief}${depNote}\n\nWhen done call team_done with a summary.`,
+        });
+        return jsonResult({ ok: true, stepId: step.id, to: assignee.name, mailId: msg.id });
+      }
+
+      case "team_done": {
+        const summary = typeof args.summary === "string" ? args.summary.trim() : "";
+        let closed = 0;
+        if (args.stepId) {
+          const wanted = String(args.stepId).trim();
+          const step = (await listPlanSteps({ teamId: team.id }))
+            .find((s) => s.id === wanted || s.id.startsWith(wanted));
+          if (!step) return textResult(`plan step not found: ${args.stepId}`, true);
+          if (step.agent !== author && author !== team.lead) {
+            return textResult(`plan step ${String(step.id).slice(0, 8)} belongs to ${step.agent} — only they or the lead can close it`, true);
+          }
+          await updatePlanStepStatus({ teamId: team.id, id: step.id, status: "done" });
+          closed = 1;
+        } else {
+          closed = await completePlanStepsForAgent({ teamId: team.id, agent: author });
+        }
+        if (summary) {
+          await addBlackboardEntry({
+            teamId: team.id,
+            author,
+            kind: "status",
+            title: `${author} done`,
+            body: summary,
+          });
+        }
+        return jsonResult({ ok: true, closedSteps: closed });
+      }
+
       case "team_status": {
         const stats = await getTeamStats({ teamId: team.id });
+        const steps = await listPlanSteps({ teamId: team.id });
+        const open = steps.filter((s) => s.status !== "done" && s.status !== "cancelled");
         return jsonResult({
           team: { id: team.id, name: team.name, lead: team.lead },
           you: author,
           members: (team.roster || []).map((m) => ({ name: m.name, provider: m.provider, model: m.model || null })),
           blackboardEntries: stats.blackboardEntries,
           inboxPending: stats.inboxPending,
+          plan: {
+            total: steps.length,
+            open: open.length,
+            steps: steps.slice(-20).map((s) => ({
+              id: String(s.id).slice(0, 8), agent: s.agent, status: s.status,
+              brief: String(s.brief).slice(0, 160),
+            })),
+          },
         });
       }
 
