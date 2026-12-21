@@ -22,13 +22,23 @@ import {
   MAX_AUTO_WAKES_PER_MEMBER,
   MAX_TEAM_TURNS_PER_RUN,
   MAIL_INJECT_LIMIT,
+  NO_PROGRESS_WAKE_LIMIT,
+  TEAM_RUN_TOKEN_BUDGET,
   buildMemberContext,
+  countMemberAuthoredEntries,
+  createTeamRunState,
   formatMailMessage,
+  memberByName,
   memberKey,
   memberMcpServers,
   memberModelSelector,
+  memberPathAllowed,
+  MEMBER_SCOPED_ACTIONS,
+  noteAutoWake,
+  noteTeamUsage,
   parseMentions,
   rosterLabel,
+  teamBudgetExceeded,
 } from "./shared.js";
 import {
   classifyAction,
@@ -72,6 +82,7 @@ async function runMemberTurn({
   taskBlocks,
   policy,
   workspaceCwd,
+  member = null,
   onChunk,
   log,
 }) {
@@ -112,7 +123,14 @@ async function runMemberTurn({
         const toolCall = msg.params?.toolCall || {};
         const action = classifyAction(toolCall, seenToolKinds);
         const paths = targetPaths(toolCall);
-        const decided = decidePermission({ action, paths, policy, workspaceCwd, log });
+        let decided = decidePermission({ action, paths, policy, workspaceCwd, log });
+        // Per-member path scope (roster.allowedPaths): mutating actions
+        // outside the member's zone are denied regardless of provider policy.
+        if (decided.value !== "deny" && member && MEMBER_SCOPED_ACTIONS.has(action)
+            && !memberPathAllowed(member, workspaceCwd, paths)) {
+          log?.("info", `team member ${member.name} path scope denied ${action} on ${paths.join(",")}`);
+          decided = { ...decided, value: "deny" };
+        }
         const option = chooseOption(msg.params?.options, decided.value);
         reply = option
           ? { ...base, result: { outcome: { outcome: "selected", optionId: option.optionId } } }
@@ -222,13 +240,12 @@ export async function runTeamDialoguePrompt({
   const history = Array.isArray(stored.history) ? [...stored.history] : [];
   const childSessions = { ...(stored.childSessions || {}) };
   const liveChildren = new Map(); // member.name → child handle (this run only)
-  const autoWakes = new Map(); // member.name → count of mail-triggered turns
-  let totalTurns = 0;
-  let limitHit = false;
+  const runState = createTeamRunState();
+  const stalled = new Set(); // members skipped by the no-progress detector
 
   const emitLimitOnce = (reason) => {
-    if (limitHit) return;
-    limitHit = true;
+    if (runState.limitHit) return;
+    runState.limitHit = true;
     onEvent({ type: "team", event: "limit", reason });
     log("warn", `team run limit reached for ${dialogueId}: ${reason}`);
   };
@@ -273,19 +290,23 @@ export async function runTeamDialoguePrompt({
    */
   async function memberTurn(member, { kind, taskText, mail = [] }) {
     const isAuto = kind === "mail";
+    if (teamBudgetExceeded(runState)) {
+      emitLimitOnce(`token budget reached (${TEAM_RUN_TOKEN_BUDGET}/run)`);
+      return null;
+    }
     if (isAuto) {
-      const wakes = autoWakes.get(member.name) || 0;
-      if (wakes >= MAX_AUTO_WAKES_PER_MEMBER || totalTurns >= MAX_TEAM_TURNS_PER_RUN) {
+      const wakes = runState.autoWakes.get(member.name) || 0;
+      if (wakes >= MAX_AUTO_WAKES_PER_MEMBER || runState.totalTurns >= MAX_TEAM_TURNS_PER_RUN) {
         emitLimitOnce(`auto-wake cap reached (${MAX_AUTO_WAKES_PER_MEMBER}/member, ${MAX_TEAM_TURNS_PER_RUN}/run)`);
         return null;
       }
-      autoWakes.set(member.name, wakes + 1);
+      runState.autoWakes.set(member.name, wakes + 1);
     }
-    if (totalTurns >= MAX_TEAM_TURNS_PER_RUN) {
+    if (runState.totalTurns >= MAX_TEAM_TURNS_PER_RUN) {
       emitLimitOnce(`team turn cap reached (${MAX_TEAM_TURNS_PER_RUN}/run)`);
       return null;
     }
-    totalTurns += 1;
+    runState.totalTurns += 1;
 
     onEvent({ type: "team", event: "member_start", agent: member.name, kind, provider: member.provider });
 
@@ -329,12 +350,15 @@ export async function runTeamDialoguePrompt({
         taskBlocks: blocks,
         policy,
         workspaceCwd: cwd,
+        member,
         onChunk: (chunk) => onEvent({ type: "chunk", agent: member.name, text: chunk }),
         log,
       });
     } finally {
       trackPendingRequest(accountingModel, member.provider, null, false, result?.stopReason !== "end_turn");
     }
+
+    noteTeamUsage(runState, result?.usage);
 
     const replyText = (result?.text || "").trim();
     if (replyText) {
@@ -386,22 +410,38 @@ export async function runTeamDialoguePrompt({
    */
   async function drainMail() {
     for (;;) {
-      if (totalTurns >= MAX_TEAM_TURNS_PER_RUN) {
+      if (runState.totalTurns >= MAX_TEAM_TURNS_PER_RUN) {
         emitLimitOnce(`team turn cap reached (${MAX_TEAM_TURNS_PER_RUN}/run)`);
         return;
       }
       let next = null;
       let mail = [];
       for (const member of team.roster || []) {
-        if ((autoWakes.get(member.name) || 0) >= MAX_AUTO_WAKES_PER_MEMBER) continue;
+        if (stalled.has(member.name)) continue;
+        if ((runState.autoWakes.get(member.name) || 0) >= MAX_AUTO_WAKES_PER_MEMBER) continue;
         const pending = await pendingMailFor(member);
-        if (pending.length) {
-          next = member;
-          mail = pending;
-          break;
+        if (!pending.length) continue;
+        // No-progress detector: a member woken repeatedly without ever
+        // authoring a real blackboard entry is likely stuck in a mail loop.
+        const wakes = runState.autoWakes.get(member.name) || 0;
+        if (wakes >= NO_PROGRESS_WAKE_LIMIT
+            && (await countMemberAuthoredEntries(team, member.name)) === 0) {
+          stalled.add(member.name);
+          log("warn", `team no-progress: ${member.name} woken ${wakes}× without blackboard output — skipping`);
+          onEvent({ type: "team", event: "member_stalled", agent: member.name });
+          continue;
         }
+        next = member;
+        mail = pending;
+        break;
       }
       if (!next) return;
+      // Ping-pong detector on the directed wake pair before committing.
+      const pingPong = noteAutoWake(runState, mail[0]?.fromAgent, next.name);
+      if (pingPong) {
+        emitLimitOnce(pingPong);
+        return;
+      }
       try {
         await markInboxRead({
           teamId: team.id,
@@ -432,7 +472,7 @@ export async function runTeamDialoguePrompt({
       await drainMail();
     }
     await drainMail();
-    return { stopReason: "end_turn", turns: totalTurns };
+    return { stopReason: "end_turn", turns: runState.totalTurns };
   } finally {
     for (const child of liveChildren.values()) {
       try { child?.dispose?.(); } catch { /* already dead */ }

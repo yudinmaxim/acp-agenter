@@ -4,6 +4,7 @@
 // Keeping addressing, context building and MCP assembly here means the two
 // entry points can never drift apart on roster semantics.
 
+import path from "node:path";
 import {
   listBlackboard,
 } from "../db/repos/teamRepo.js";
@@ -16,7 +17,21 @@ import { isBuiltinMcpEnabled } from "../mcp/builtinMcp.js";
 export const MAX_AUTO_WAKES_PER_MEMBER = 15;
 export const MAX_TEAM_TURNS_PER_RUN = 100;
 export const MAIL_INJECT_LIMIT = 10;
+// Total token ceiling per orchestration run (sum of member turn usage).
+// Env override: ACP_TEAM_TOKEN_BUDGET.
+export const TEAM_RUN_TOKEN_BUDGET = Math.max(
+  1_000,
+  Number(process.env.ACP_TEAM_TOKEN_BUDGET) || 500_000,
+);
+// Ping-pong: this many consecutive auto-wakes alternating between the same
+// two members stops the run. No-progress: a member woken this many times
+// without authoring any non-auto blackboard entry stops being woken.
+export const PING_PONG_WAKE_PAIRS = 4;
+export const NO_PROGRESS_WAKE_LIMIT = 3;
 const BOARD_DIGEST_ENTRIES = 5;
+// Auto-posted turn results are titled "<name> turn result" — they don't
+// count as meaningful progress for the no-progress detector.
+const AUTO_POST_TITLE_RE = / turn result$/;
 
 // ─── Addressing ─────────────────────────────────────────────────────
 
@@ -114,6 +129,92 @@ export function formatMailMessage(m) {
   const refs = Array.isArray(m.refs) && m.refs.length ? ` refs=${m.refs.join(",")}` : "";
   return `#${String(m.id).slice(0, 8)} ${m.kind} from ${m.fromAgent} → ${m.toAgent} (${m.createdAt})${refs}\n${m.body}`;
 }
+
+// ─── Run state / hardening ──────────────────────────────────────────
+
+/** Per-run counters shared by both runtimes. */
+export function createTeamRunState() {
+  return {
+    totalTurns: 0,
+    autoWakes: new Map(),
+    limitHit: false,
+    tokensUsed: 0,
+    // Directed (from→to) wake pairs for ping-pong detection.
+    wakePairs: [],
+  };
+}
+
+/** Sum usage tokens from a member turn result into the run budget. */
+export function noteTeamUsage(state, usage) {
+  if (!state || !usage) return;
+  const tokens = Number(usage.prompt_tokens ?? usage.inputTokens ?? usage.input_tokens ?? 0)
+    + Number(usage.completion_tokens ?? usage.outputTokens ?? usage.output_tokens ?? 0);
+  if (Number.isFinite(tokens) && tokens > 0) state.tokensUsed += tokens;
+}
+
+export function teamBudgetExceeded(state) {
+  return !!state && state.tokensUsed >= TEAM_RUN_TOKEN_BUDGET;
+}
+
+/**
+ * Record an auto-wake (sender → woken). Returns a stop reason when the
+ * wake looks degenerate: the same two members bouncing mail back and
+ * forth. Resets are the caller's job — a human task turn clears nothing,
+ * the pattern must simply break.
+ */
+export function noteAutoWake(state, fromAgent, toAgent) {
+  if (!state) return null;
+  state.wakePairs.push(`${fromAgent || "?"}>${toAgent || "?"}`);
+  if (state.wakePairs.length > PING_PONG_WAKE_PAIRS * 2) {
+    state.wakePairs.splice(0, state.wakePairs.length - PING_PONG_WAKE_PAIRS * 2);
+  }
+  const tail = state.wakePairs.slice(-PING_PONG_WAKE_PAIRS);
+  if (tail.length < PING_PONG_WAKE_PAIRS) return null;
+  // A↔B ping-pong: even-indexed pairs identical, odd-indexed identical,
+  // and the two directions differ — phase-agnostic.
+  const alternates = tail[0] === tail[2] && tail[1] === tail[3] && tail[0] !== tail[1];
+  if (!alternates) return null;
+  const [a, b] = tail[0].split(">");
+  return `ping-pong detected: ${a} ↔ ${b} exchanged ${PING_PONG_WAKE_PAIRS} wakes without resolution`;
+}
+
+/**
+ * Count a member's meaningful blackboard authorship — entries they wrote
+ * themselves, excluding runtime auto-posts ("<name> turn result"). Used
+ * by the no-progress detector: an agent that keeps getting woken but
+ * never writes anything is probably stuck in a mail loop.
+ */
+export async function countMemberAuthoredEntries(team, memberName) {
+  try {
+    const entries = await listBlackboard({ teamId: team.id, author: memberName, limit: 200 });
+    return entries.filter((e) => !AUTO_POST_TITLE_RE.test(String(e.title || ""))).length;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Per-member file scope (roster.allowedPaths): hard enforcement for
+ * mutating actions in the web runtime. Returns true when every target
+ * path resolves inside one of the member's allowed dirs (entries may be
+ * absolute or cwd-relative). Members without allowedPaths are unscoped.
+ */
+export function memberPathAllowed(member, cwd, targetPaths) {
+  const allowed = Array.isArray(member?.allowedPaths) ? member.allowedPaths.filter(Boolean) : [];
+  if (!allowed.length) return true;
+  if (!Array.isArray(targetPaths) || !targetPaths.length) return true;
+  const roots = allowed.map((p) => path.resolve(cwd || process.cwd(), p));
+  return targetPaths.every((p) => {
+    const abs = path.resolve(cwd || process.cwd(), String(p));
+    return roots.some((root) => {
+      const rel = path.relative(root, abs);
+      return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+    });
+  });
+}
+
+/** Actions that mutate the workspace — the ones path scope guards. */
+export const MEMBER_SCOPED_ACTIONS = new Set(["edit", "move", "delete"]);
 
 /**
  * MCP servers for a member child: memory + team (scoped to THIS member

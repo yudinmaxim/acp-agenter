@@ -25,6 +25,7 @@ import { getAcpDialogueById, getAcpDialogues, upsertAcpDialogue, deleteAcpDialog
 import { trackPendingRequest, saveRequestUsage } from "../../src/lib/usageDb.js";
 import { makeKv } from "../../src/lib/db/helpers/kvStore.js";
 import { applyAgentSkills, agentSkillReceipt, estimateTokens } from "../executors/lib/acpCommon.js";
+import { classifyAction, rememberToolKind, targetPaths } from "../executors/lib/acpPermissions.js";
 import { DEFAULT_SKILL_IDS } from "../../src/shared/constants/skills.js";
 import { ACP_CANCEL_GRACE_MS, ACP_PROMPT_STALL_TIMEOUT_MS, ACP_TOOL_USE_NOTES } from "../config/runtimeConfig.js";
 import { redactSecrets } from "../../src/lib/secretRedaction.js";
@@ -44,14 +45,23 @@ import {
   MAX_AUTO_WAKES_PER_MEMBER,
   MAX_TEAM_TURNS_PER_RUN,
   MAIL_INJECT_LIMIT,
+  NO_PROGRESS_WAKE_LIMIT,
+  TEAM_RUN_TOKEN_BUDGET,
   buildMemberContext,
+  countMemberAuthoredEntries,
+  createTeamRunState,
   formatMailMessage,
   memberByName,
   memberKey,
   memberMcpServers,
   memberModelSelector,
+  memberPathAllowed,
+  MEMBER_SCOPED_ACTIONS,
+  noteAutoWake,
+  noteTeamUsage,
   parseMentions,
   rosterLabel,
+  teamBudgetExceeded,
 } from "../../src/lib/team/shared.js";
 import { isBuiltinMcpEnabled } from "../../src/lib/mcp/builtinMcp.js";
 import { buildMcpProxyTargets } from "../../src/lib/mcp/proxyTargets.js";
@@ -807,6 +817,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
   async function runTeamMemberTurn(dialogue, entry, blocks, sessionId) {
     const { child, childSessionId } = entry;
     const transcript = dialogue.transcript;
+    const seenToolKinds = new Map();
     let assistantText = "";
     let promptUsage = null;
     let stopReason = null;
@@ -880,7 +891,19 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
         if (msg.method === "session/request_permission" && paramsOut.toolCall) {
           const toolCall = paramsOut.toolCall;
           const label = toolCall.rawInput?.command || toolCall.title || "tool call";
-          paramsOut.toolCall = { ...toolCall, title: `[${entry.member.name}] ${label}` };
+          // Permissions are the user's call in the ACP path, but a mutating
+          // action outside the member's roster.allowedPaths gets flagged so
+          // the approver sees the scope violation before deciding.
+          let outOfScope = false;
+          try {
+            const action = classifyAction(toolCall, seenToolKinds);
+            outOfScope = MEMBER_SCOPED_ACTIONS.has(action)
+              && !memberPathAllowed(entry.member, dialogue.cwd, targetPaths(toolCall));
+          } catch { /* annotation is best-effort */ }
+          paramsOut.toolCall = {
+            ...toolCall,
+            title: `${outOfScope ? "⚠ out-of-scope " : ""}[${entry.member.name}] ${label}`,
+          };
         }
         // The reply comes back through handle() → childRequests; store the
         // member child so it reaches THIS child, not dialogue.child.
@@ -896,6 +919,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
             && Number.isFinite(update.usedTokens)) {
           promptUsage = { ...(promptUsage || {}), prompt_tokens: update.usedTokens };
         }
+        rememberToolKind(seenToolKinds, update);
         forwardUpdate(update);
         return;
       }
@@ -972,7 +996,8 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     schedulePersist(sessionId, dialogue);
 
     const memberNames = (team.roster || []).map((m) => m.name);
-    const state = { totalTurns: 0, autoWakes: new Map(), limitHit: false };
+    const state = createTeamRunState();
+    const stalled = new Set();
 
     const emitLimitOnce = (reason) => {
       if (state.limitHit) return;
@@ -997,6 +1022,10 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
 
     const memberTurn = async (member, { kind, taskText = "", mail = [] }) => {
       const isAuto = kind === "mail";
+      if (teamBudgetExceeded(state)) {
+        emitLimitOnce(`token budget reached (${TEAM_RUN_TOKEN_BUDGET}/run)`);
+        return null;
+      }
       if (isAuto) {
         const wakes = state.autoWakes.get(member.name) || 0;
         if (wakes >= MAX_AUTO_WAKES_PER_MEMBER || state.totalTurns >= MAX_TEAM_TURNS_PER_RUN) {
@@ -1034,6 +1063,8 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
         trackPendingRequest(accountingModel, member.provider, null, false);
         acpActivity.remove(activityKey).catch(() => {});
       }
+
+      noteTeamUsage(state, result?.usage);
 
       const replyText = (result?.text || "").trim();
       // The markdown header is not part of the reply — strip it.
@@ -1074,15 +1105,27 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
         let next = null;
         let mail = [];
         for (const member of team.roster || []) {
+          if (stalled.has(member.name)) continue;
           if ((state.autoWakes.get(member.name) || 0) >= MAX_AUTO_WAKES_PER_MEMBER) continue;
           const pending = await pendingMailFor(member);
-          if (pending.length) {
-            next = member;
-            mail = pending;
-            break;
+          if (!pending.length) continue;
+          const wakes = state.autoWakes.get(member.name) || 0;
+          if (wakes >= NO_PROGRESS_WAKE_LIMIT
+              && (await countMemberAuthoredEntries(team, member.name)) === 0) {
+            stalled.add(member.name);
+            log("warn", `team no-progress: ${member.name} woken ${wakes}× without blackboard output — skipping`);
+            continue;
           }
+          next = member;
+          mail = pending;
+          break;
         }
         if (!next) return;
+        const pingPong = noteAutoWake(state, mail[0]?.fromAgent, next.name);
+        if (pingPong) {
+          emitLimitOnce(pingPong);
+          return;
+        }
         try {
           await markInboxRead({
             teamId: team.id,

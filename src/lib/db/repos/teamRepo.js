@@ -15,6 +15,7 @@ import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 import { redactSecrets } from "../../secretRedaction.js";
 
 const MAX_ROSTER = 12;
+const BLACKBOARD_KEEP = 200;
 const MEMBER_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const BROADCAST = "all";
 
@@ -158,6 +159,14 @@ export async function addBlackboardEntry({ teamId, author, kind = "note", title 
      VALUES(?,?,?,?,?,?,?,?,?,?)`,
     [id, teamId, author, String(kind || "note"), cleanText(title, 300), cleanBody,
      cleanRefs(refs), status, ts, expiresAt],
+  );
+  // Self-maintaining compaction: keep the newest BLACKBOARD_KEEP per team.
+  // Operational context, not an archive — durable facts live in projectMemory.
+  db.run(
+    `DELETE FROM teamBlackboard WHERE teamId = ? AND id NOT IN (
+       SELECT id FROM teamBlackboard WHERE teamId = ?
+       ORDER BY createdAt DESC, id DESC LIMIT ?)`,
+    [teamId, teamId, BLACKBOARD_KEEP],
   );
   return rowToEntry(db.get("SELECT * FROM teamBlackboard WHERE id = ?", [id]));
 }
