@@ -15,6 +15,7 @@ export async function handleEmbeddingsCore({
   modelInfo,
   credentials,
   log,
+  signal,
   onCredentialsRefreshed,
   onRequestSuccess,
 }) {
@@ -66,8 +67,8 @@ export async function handleEmbeddingsCore({
       headers,
       body: JSON.stringify(requestBody),
       ...(typeof AbortSignal?.timeout === "function"
-        ? { signal: AbortSignal.timeout(FETCH_CONNECT_TIMEOUT_MS) }
-        : {}),
+        ? { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(FETCH_CONNECT_TIMEOUT_MS)]) : AbortSignal.timeout(FETCH_CONNECT_TIMEOUT_MS) }
+        : signal ? { signal } : {}),
     });
   } catch (error) {
     const errMsg = formatProviderError(error, provider, model, HTTP_STATUS.BAD_GATEWAY);
@@ -100,6 +101,7 @@ export async function handleEmbeddingsCore({
           method: "POST",
           headers: retryHeaders,
           body: JSON.stringify(requestBody),
+          ...(signal ? { signal } : {}),
         });
       } catch {
         log?.warn?.("TOKEN", `${provider.toUpperCase()} | retry after refresh failed`);
