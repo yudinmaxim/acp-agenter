@@ -1006,6 +1006,73 @@ export async function getChartData(period = "7d") {
   });
 }
 
+/**
+ * Token-consumption time series for one provider/connection, bucketed finely
+ * enough to overlay quota-remainder readings (which arrive ~once a minute
+ * while the dashboard is open). Unlike getChartData this always reads
+ * usageHistory — the daily rollup has no per-connection granularity.
+ *
+ * Buckets carry epoch `t` (bucket start, ms) so callers can merge them with
+ * readings by timestamp instead of matching locale-formatted labels.
+ *
+ * @param {{ period?: string, provider?: string|null, connectionId?: string|null }} opts
+ *   period: "24h" → 24 hourly buckets, "7d" → 168 hourly, "30d" → 30 daily.
+ */
+export async function getUsageSeries({ period = "24h", provider = null, connectionId = null } = {}) {
+  const db = await getAdapter();
+  const now = Date.now();
+
+  let bucketMs;
+  let bucketCount;
+  let startTime;
+  if (period === "7d") {
+    bucketMs = 3600000;
+    bucketCount = 168;
+    startTime = now - bucketCount * bucketMs;
+  } else if (period === "30d") {
+    bucketMs = 86400000;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    bucketCount = 30;
+    startTime = today.getTime() - (bucketCount - 1) * bucketMs;
+  } else {
+    bucketMs = 3600000;
+    bucketCount = 24;
+    startTime = now - bucketCount * bucketMs;
+  }
+
+  const conditions = ["timestamp >= ?"];
+  const params = [new Date(startTime).toISOString()];
+  if (provider) {
+    conditions.push("provider = ?");
+    params.push(provider);
+  }
+  if (connectionId) {
+    conditions.push("connectionId = ?");
+    params.push(connectionId);
+  }
+
+  const rows = db.all(
+    `SELECT timestamp, promptTokens, completionTokens FROM usageHistory WHERE ${conditions.join(" AND ")}`,
+    params,
+  );
+
+  const buckets = Array.from({ length: bucketCount }, (_, i) => ({
+    t: startTime + i * bucketMs,
+    tokens: 0,
+    requests: 0,
+  }));
+  const endTime = startTime + bucketCount * bucketMs;
+  for (const r of rows) {
+    const t = new Date(r.timestamp).getTime();
+    if (t < startTime || t >= endTime) continue;
+    const idx = Math.min(Math.floor((t - startTime) / bucketMs), bucketCount - 1);
+    buckets[idx].tokens += (r.promptTokens || 0) + (r.completionTokens || 0);
+    buckets[idx].requests += 1;
+  }
+  return buckets;
+}
+
 function formatLogDate(date = new Date()) {
   const pad = (n) => String(n).padStart(2, "0");
   return `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;

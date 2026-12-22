@@ -14,6 +14,7 @@ import { Button, Card, ConfirmModal, Select } from "@/shared/components";
 import { getQuotaColors } from "@/shared/utils/quota";
 import { formatQuotaAlert, quotaEntryLabel } from "@/shared/utils/quotaLog";
 import { useQuotaStore } from "@/store/quotaStore";
+import QuotaUsageChart from "./QuotaUsageChart";
 
 const COLLAPSED_ROWS = 20;
 
@@ -151,6 +152,13 @@ export default function QuotaLogCard() {
             {readings.length} показаний · {alerts.length} предупреждений
           </span>
         </div>
+
+        <section>
+          <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-text-muted/70">
+            Потребление токенов vs измеренный остаток
+          </h3>
+          <QuotaUsageChart readings={log.readings} providerFilter={providerFilter} />
+        </section>
 
         <section>
           <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-text-muted/70">
