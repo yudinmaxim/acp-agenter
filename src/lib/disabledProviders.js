@@ -46,3 +46,10 @@ export function setDisabledProviders(ids) {
 export function isProviderDisabled(providerId) {
   return store().has(String(providerId || "").toLowerCase());
 }
+
+/**
+ * Return the current list of disabled provider ids.
+ */
+export function getDisabledProviderIds() {
+  return [...store()];
+}
