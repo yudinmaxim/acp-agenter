@@ -1,6 +1,16 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { Badge, Button, Card, ConfirmModal, Input, Select, Toggle } from "@/shared/components";
 import {
   ALL_MEMORY_KINDS,
@@ -407,6 +417,50 @@ export default function MemoryClient() {
     ["Ходов сохранено", totals.turnsHarvested],
   ];
 
+  // Derived efficiency ratios — the counters alone do not say whether memory
+  // earns its keep; these do.
+  const num = (v) => Number(v) || 0;
+  const pct = (part, total) => {
+    const t = num(total);
+    return t ? Math.round((num(part) / t) * 100) : null;
+  };
+  const searchCalls = num(totals.searchCalls);
+  const injections = num(totals.relevantInjected) + num(totals.relevantCacheHits);
+  const injectionDenominator = injections + num(totals.relevantSkipped);
+  const mcpCalls =
+    num(totals.mcpSearch) + num(totals.mcpRemember) + num(totals.mcpDigest) + num(totals.mcpCorrect);
+  const kpis = [
+    ["Поиск попал в карточки", pct(searchCalls - num(totals.searchEmpty), searchCalls), "%"],
+    ["Semantic-доля поиска", pct(totals.searchSemantic, searchCalls), "%"],
+    ["Промптов с инъекцией", pct(injections, injectionDenominator), "%"],
+    ["MCP-вызовов памяти", mcpCalls, ""],
+    ["Записей памяти", num(totals.writes), ""],
+    ["Ходов в память", num(totals.turnsHarvested), ""],
+  ].filter(([, v]) => v !== null);
+
+  // Daily activity from the persisted byDay buckets (30 days kept), zero-
+  // filled so the chart shows quiet days instead of compressing them away.
+  const dailyData = useMemo(() => {
+    const byDay = metrics?.byDay || {};
+    const days = Object.keys(byDay).sort();
+    if (!days.length) return [];
+    const first = new Date(`${days[0]}T00:00:00`);
+    const last = new Date(`${days[days.length - 1]}T00:00:00`);
+    const out = [];
+    for (let d = new Date(first); d <= last; d.setDate(d.getDate() + 1)) {
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const b = byDay[key] || {};
+      out.push({
+        day: d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" }),
+        searches: num(b.searchCalls),
+        injections: num(b.relevantInjected) + num(b.relevantCacheHits),
+        writes: num(b.writes) + num(b.turnsHarvested),
+        mcp: num(b.mcpSearch) + num(b.mcpRemember) + num(b.mcpDigest) + num(b.mcpCorrect),
+      });
+    }
+    return out;
+  }, [metrics]);
+
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
       <div>
@@ -563,6 +617,60 @@ export default function MemoryClient() {
                 </div>
               ))}
             </div>
+            {kpis.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {kpis.map(([label, value, suffix]) => (
+                  <span
+                    key={label}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface-2 px-2.5 py-1 text-xs text-text-muted"
+                  >
+                    <span className="font-semibold tabular-nums text-text-main">
+                      {typeof value === "number" ? value.toLocaleString("ru-RU") : value}
+                      {suffix}
+                    </span>
+                    {label}
+                  </span>
+                ))}
+              </div>
+            )}
+            {dailyData.length > 0 && (
+              <div className="mt-4">
+                <div className="mb-1 text-xs font-medium text-text-muted">Активность по дням</div>
+                <ResponsiveContainer width="100%" height={180}>
+                  <BarChart data={dailyData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }} barCategoryGap="20%">
+                    <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.1} vertical={false} />
+                    <XAxis
+                      dataKey="day"
+                      tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.5 }}
+                      tickLine={false}
+                      axisLine={false}
+                      interval="preserveStartEnd"
+                      minTickGap={30}
+                    />
+                    <YAxis
+                      allowDecimals={false}
+                      tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.5 }}
+                      tickLine={false}
+                      axisLine={false}
+                      width={32}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "var(--color-bg)",
+                        border: "1px solid var(--color-border)",
+                        borderRadius: "8px",
+                        fontSize: "12px",
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: 11 }} />
+                    <Bar dataKey="searches" name="Поиски" stackId="a" fill="#6366f1" />
+                    <Bar dataKey="injections" name="Инъекции" stackId="a" fill="#10b981" />
+                    <Bar dataKey="writes" name="Записи" stackId="a" fill="#f59e0b" />
+                    <Bar dataKey="mcp" name="MCP" stackId="a" fill="#a855f7" radius={[3, 3, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
             {metrics.lastAt && (
               <p className="mt-2 text-xs text-text-muted">
                 Последнее событие: {new Date(metrics.lastAt).toLocaleString()}
