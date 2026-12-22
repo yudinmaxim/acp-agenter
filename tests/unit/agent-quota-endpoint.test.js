@@ -25,7 +25,10 @@ const { USAGE_APIKEY_PROVIDERS } = await import("@/shared/constants/providers");
 
 // cursor-acp is excluded on purpose: it holds a real Cursor JWT and api2
 // answers its spend, so it goes upstream first. It is covered separately below.
-const AGENTS = ["opencode-acp", "omp-acp", "codex-acp", "devin-cli"];
+// devin-cli is excluded on purpose: it has its own usage reader now
+// (open-sse/services/usage/devin.js), so whether it reports quotas or an
+// explained reason depends on local credentials, not on the generic refusal.
+const AGENTS = ["opencode-acp", "omp-acp", "codex-acp"];
 
 async function seed(provider, extra = {}) {
   const c = await createProviderConnection({ provider, name: `${provider} account`, authType: "apikey", apiKey: "x", ...extra });
@@ -62,6 +65,16 @@ describe("agent provider quota", () => {
   it("answers 200, so the card renders instead of erroring", async () => {
     const res = await call(await seed("cursor-acp"));
     expect(res.status).toBe(200);
+  });
+
+  it("answers devin-cli from its own reader, never the generic refusal", async () => {
+    const body = await (await call(await seed("devin-cli"))).json();
+    expect(body.message).not.toBe("Usage not available for this connection");
+    // With local credentials the reader returns quotas; without them it must
+    // still explain itself with a reason code instead of pretending to fail.
+    if (!body.quotas?.length) {
+      expect(["own-subscription", "upstream-unavailable"]).toContain(body.unsupported);
+    }
   });
 
   it("still refuses a genuinely unqueryable connection the old way", async () => {

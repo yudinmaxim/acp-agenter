@@ -11,9 +11,9 @@ describe("Header widgets", () => {
       { id: "b", provider: "codex" },
       { id: "c", provider: "cursor" },
     ];
-    expect(chooseHeaderConnections(connections, []).map((c) => c.id)).toEqual([]);
-    expect(chooseHeaderConnections(connections, ["b"]).map((c) => c.id)).toEqual(["b"]);
-    expect(chooseHeaderConnections(connections, ["a", "b"]).map((c) => c.id)).toEqual(["a", "b"]);
+    expect(chooseHeaderConnections(connections, []).map((c) => c.id)).toEqual(["a", "c"]);
+    expect(chooseHeaderConnections(connections, ["b"]).map((c) => c.id)).toEqual(["b", "c"]);
+    expect(chooseHeaderConnections(connections, ["a", "b"]).map((c) => c.id)).toEqual(["a", "b", "c"]);
   });
 
   it("states a counted quota as spent over what is left", () => {

@@ -49,15 +49,29 @@ const isSpecialized = (providerId) =>
 // X-Mavis-Session-Id là UUID mới ở mỗi lần gọi buildHeaders() (open-sse/executors/default.js:51,
 // randomUUID() không memoize, guard "nếu chưa có" là code chết vì không ai set trước).
 // Anchor theo tên key chứ không regex UUID: regex sẽ che luôn một id không ổn định thật sự.
+//
+// Machine- and version-derived fields are normalized too: a snapshot recorded
+// on macOS must not fail on Linux (and a version bump must not fail every
+// provider's golden). The product name in User-Agent stays visible.
 const VOLATILE_BY_KEY = {
-  "X-Mavis-Session-Id": "<SESSION_ID>",
+  "X-Mavis-Session-Id": () => "<SESSION_ID>",
+  "X-PLATFORM": () => "<PLATFORM>",
+  "X-PLATFORM-VERSION": () => "<PLATFORM_VERSION>",
+  "X-Mavis-Timezone-Offset": () => "<TZ_OFFSET>",
+  "X-Msh-Device-Name": () => "<DEVICE_NAME>",
+  "X-Msh-Device-Model": () => "<DEVICE_MODEL>",
+  "X-Msh-Version": () => "<VERSION>",
+  "X-CLIENT-VERSION": () => "<VERSION>",
+  "X-CORE-VERSION": () => "<VERSION>",
+  "User-Agent": (v) => v.replace(/\d+\.\d+\.\d+[^ ]*/g, "<VERSION>"),
 };
 
 function sanitize(headers) {
   const out = {};
   for (const [k, v] of Object.entries(headers)) {
-    if (typeof v === "string" && Object.hasOwn(VOLATILE_BY_KEY, k)) {
-      out[k] = VOLATILE_BY_KEY[k];
+    const rule = VOLATILE_BY_KEY[k];
+    if (typeof v === "string" && rule) {
+      out[k] = typeof rule === "function" ? rule(v) : rule;
     } else {
       out[k] = typeof v === "string"
         ? v.replace(/Bearer .+/, "Bearer <TOK>")

@@ -118,8 +118,8 @@ describe("dialogue summaries for web UI", () => {
     const full = await repo.getAcpDialogueById("d-alpha");
     expect(full.history).toHaveLength(2);
     expect(repo.normalizeDialogueMessages(full)).toEqual([
-      { role: "user", text: "Add mobile view for dialogues" },
-      { role: "assistant", text: "Done: responsive dialogue list" },
+      { role: "user", text: "Add mobile view for dialogues", agent: null },
+      { role: "assistant", text: "Done: responsive dialogue list", agent: null },
     ]);
     const empty = await repo.getAcpDialogueById("d-empty");
     expect(repo.normalizeDialogueMessages(empty)).toEqual([]);

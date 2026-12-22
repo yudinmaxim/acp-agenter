@@ -112,7 +112,7 @@ describe("model catalog", () => {
     try {
       // The server bundles this module into more than one chunk and the startup
       // hook only runs in one of them, so the slot has to be process-wide.
-      expect(globalThis.__9rCatalogSource).toBe(source);
+      expect(globalThis.__aagCatalogSource).toBe(source);
       const other = await import("../../open-sse/providers/capabilities.js?copy=2");
       expect(other.getCapabilitiesForModel).not.toBe(capabilities.getCapabilitiesForModel);
       // ...and that second copy resolves through the source it never installed
@@ -120,7 +120,7 @@ describe("model catalog", () => {
     } finally {
       capabilities.setCatalogSource(null);
     }
-    expect(globalThis.__9rCatalogSource).toBeNull();
+    expect(globalThis.__aagCatalogSource).toBeNull();
   });
 
   it("detaches the source from a copy that already resolved through it", async () => {

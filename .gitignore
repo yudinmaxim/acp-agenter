@@ -91,6 +91,9 @@ graphify-out/*
 .kiro/
 acp-agenter-*
 
+# Generated project memory mirror (project-structure.json)
+.acp-agenter/
+
 # Local sensitive / temp files
 .engine-token.txt
 .tmp-prov.json

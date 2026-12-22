@@ -1,5 +1,9 @@
 # ACP-HANDOFF — boot-файл для новой сессии (реализация ACP-сервера)
 
+> **Исторический документ (октябрь 2026).** Описывает работу в worktree
+> `acp-agenter-max-exp` (ветка `acp-experiments`), которого больше нет.
+> ACP-код сейчас живёт в `open-sse/acp/` и `src/`, текущие планы — `BACKLOG.md`.
+
 Дата: 2026-10-29. Ветка реализации: `acp-experiments` в worktree `/home/maxim/Projects/personal-projects/acp-agenter-max-exp` (порт 20129).
 Спека: `docs/ACP-SERVER-SPEC.md` (315 строк, финализирована, все открытые вопросы закрыты).
 Журнал проблем: `ACP-JOURNAL.md`.

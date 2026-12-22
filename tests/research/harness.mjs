@@ -144,10 +144,14 @@ export const textOf = (prompt) =>
     .join("\n");
 
 export function extractPrefix(prompt) {
-  const first = Array.isArray(prompt) ? prompt[0] : null;
-  if (!first || first.type !== "text" || !first.text?.includes("[Context update]")) return null;
-  const end = first.text.lastIndexOf("[End of update]");
-  return end === -1 ? first.text : first.text.slice(0, end + "[End of update]".length);
+  const blocks = Array.isArray(prompt) ? prompt : [];
+  // The context prefix is merged ahead of the real request, but it is not
+  // guaranteed to be block 0: environment notes / project memory are
+  // prepended before it. Find the block, don't assume its position.
+  const block = blocks.find((b) => b?.type === "text" && b.text?.includes("[Context update]"));
+  if (!block) return null;
+  const end = block.text.lastIndexOf("[End of update]");
+  return end === -1 ? block.text : block.text.slice(0, end + "[End of update]".length);
 }
 
 export function extractUserText(prompt) {

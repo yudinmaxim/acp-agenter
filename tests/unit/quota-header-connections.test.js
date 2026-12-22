@@ -8,12 +8,12 @@ import { chooseHeaderConnections, selectHeaderChips, shortAccountLabel } from "@
 describe("Which connections earn a chip", () => {
   const conn = (id, provider, isActive = true) => ({ id, provider, isActive });
 
-  it("shows nothing when nothing is ticked", () => {
+  it("auto-pins one active connection per provider when nothing is ticked", () => {
     const chosen = chooseHeaderConnections(
       [conn("a", "codex"), conn("b", "codex"), conn("c", "cursor")],
       [],
     );
-    expect(chosen).toEqual([]);
+    expect(chosen.map((c) => c.id)).toEqual(["a", "c"]);
   });
 
   it("shows the ticked account and only it", () => {
@@ -31,7 +31,7 @@ describe("Which connections earn a chip", () => {
       [conn("a", "codex"), conn("b", "codex"), conn("c", "cursor")],
       ["b"],
     );
-    expect(chosen.map((c) => c.id)).toEqual(["b"]);
+    expect(chosen.map((c) => c.id)).toEqual(["b", "c"]);
   });
 
   it("still lets a pinned chip through the strip's cap", () => {
