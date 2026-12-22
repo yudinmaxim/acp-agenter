@@ -163,6 +163,7 @@ export default function DialoguesClient() {
   const [teamStatus, setTeamStatus] = useState("");
 
   const [team, setTeam] = useState(null);
+  const [teamMeta, setTeamMeta] = useState(null); // { source, file, error }
   const [teamEditorOpen, setTeamEditorOpen] = useState(false);
   const [teamDraft, setTeamDraft] = useState(null);
   const [teamSaving, setTeamSaving] = useState(false);
@@ -263,7 +264,10 @@ export default function DialoguesClient() {
       try {
         const res = await fetch(`/api/acp-dialogues/${encodeURIComponent(selectedId)}/team`, { cache: "no-store" });
         const data = await res.json();
-        if (!cancelled && res.ok) setTeam(data.team || null);
+        if (!cancelled && res.ok) {
+          setTeam(data.team || null);
+          setTeamMeta({ source: data.source || null, file: data.file || null, error: data.error || null });
+        }
       } catch { /* team is optional */ }
     })();
     return () => {
@@ -281,6 +285,7 @@ export default function DialoguesClient() {
     setSendError("");
     setDraft("");
     setTeam(null);
+    setTeamMeta(null);
     setTeamEditorOpen(false);
     setTeamDraft(null);
     setTeamError("");
@@ -295,6 +300,7 @@ export default function DialoguesClient() {
     setSendError("");
     setDraft("");
     setTeam(null);
+    setTeamMeta(null);
     setTeamEditorOpen(false);
     setTeamDraft(null);
     setTeamError("");
@@ -409,6 +415,27 @@ export default function DialoguesClient() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       setTeam(data.team || null);
+      setTeamEditorOpen(false);
+      setTeamDraft(null);
+      setReloadToken((n) => n + 1);
+    } catch (err) {
+      setTeamError(String(err?.message || err));
+    } finally {
+      setTeamSaving(false);
+    }
+  };
+
+  // Overwrite the DB roster with the project's .acp-agenter/team.json.
+  const resyncTeam = async () => {
+    if (!dialogue?.id || teamSaving) return;
+    setTeamSaving(true);
+    setTeamError("");
+    try {
+      const res = await fetch(`/api/acp-dialogues/${encodeURIComponent(dialogue.id)}/team`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      setTeam(data.team || null);
+      setTeamMeta((p) => ({ ...(p || {}), source: "file", file: p?.file || null }));
       setTeamEditorOpen(false);
       setTeamDraft(null);
       setReloadToken((n) => n + 1);
@@ -785,6 +812,11 @@ export default function DialoguesClient() {
                       <Badge size="sm" variant="info" icon="groups">
                         team: {team.name || "team"}
                       </Badge>
+                      {teamMeta?.source === "file" && (
+                        <span title={teamMeta?.file?.path || ".acp-agenter/team.json"}>
+                          <Badge size="sm" variant="default">from file</Badge>
+                        </span>
+                      )}
                       {(team.roster || []).map((m) => (
                         <span key={m.name} title={m.provider}>
                           <Badge
@@ -797,6 +829,11 @@ export default function DialoguesClient() {
                         </span>
                       ))}
                       <span className="ml-auto flex items-center gap-1">
+                        {teamMeta?.file && !teamMeta.file.error && (
+                          <Button variant="ghost" size="sm" onClick={resyncTeam} loading={teamSaving} title={teamMeta.file.path || ".acp-agenter/team.json"}>
+                            sync file
+                          </Button>
+                        )}
                         <Button variant="ghost" size="sm" onClick={openTeamEditor}>
                           edit
                         </Button>
@@ -808,10 +845,14 @@ export default function DialoguesClient() {
                   ) : (
                     <div className="flex items-center gap-2 text-xs text-text-muted">
                       <span className="material-symbols-outlined text-[16px]">groups</span>
-                      No agent team on this dialogue.
-                      <Button variant="secondary" size="sm" onClick={openTeamEditor}>
-                        create team
-                      </Button>
+                      {teamMeta?.source === "file-error"
+                        ? `Project team file rejected: ${teamMeta?.error || "invalid"}`
+                        : "No agent team on this dialogue."}
+                      {!teamMeta?.file && (
+                        <Button variant="secondary" size="sm" onClick={openTeamEditor}>
+                          create team
+                        </Button>
+                      )}
                     </div>
                   )}
                   {teamError && (

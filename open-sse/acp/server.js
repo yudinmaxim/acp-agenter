@@ -63,6 +63,7 @@ import {
   rosterLabel,
   teamBudgetExceeded,
 } from "../../src/lib/team/shared.js";
+import { ensureTeamForDialogue } from "../../src/lib/team/projectFile.js";
 import { isBuiltinMcpEnabled } from "../../src/lib/mcp/builtinMcp.js";
 import { buildMcpProxyTargets } from "../../src/lib/mcp/proxyTargets.js";
 
@@ -1185,8 +1186,9 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     const cancelSeqAtEntry = dialogue.cancelSeq || 0;
 
     // Team dialogues bypass the single-child path entirely: prompts are
-    // routed to roster members, each on its own child session.
-    const team = await getTeamByDialogueId(sessionId).catch(() => null);
+    // routed to roster members, each on its own child session. With no
+    // roster in the DB, seed from the project's .acp-agenter/team.json.
+    const { team } = await ensureTeamForDialogue({ dialogueId: sessionId, cwd: dialogue.cwd });
     if (team) {
       return onTeamPrompt(id, dialogue, prompt, sessionId, team);
     }

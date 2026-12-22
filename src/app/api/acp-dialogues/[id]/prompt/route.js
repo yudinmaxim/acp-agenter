@@ -5,7 +5,8 @@ import {
   runAcpDialoguePrompt,
 } from "@/lib/acpDialoguePrompt.js";
 import { runTeamDialoguePrompt } from "@/lib/team/runtime.js";
-import { getTeamByDialogueId } from "@/lib/db/repos/teamRepo.js";
+import { ensureTeamForDialogue } from "@/lib/team/projectFile.js";
+import { getAcpDialogueById } from "@/lib/db/repos/acpDialoguesRepo.js";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -36,8 +37,19 @@ export async function POST(request, { params }) {
 
   // A dialogue with an agent team runs the orchestration runtime instead of
   // the single-agent path: @mentions route the message, members get their
-  // own child sessions, and pending mail auto-wakes teammates.
-  const team = await getTeamByDialogueId(id).catch(() => null);
+  // own child sessions, and pending mail auto-wakes teammates. No roster in
+  // the DB yet → seed from the project's .acp-agenter/team.json if present.
+  const storedDialogue = await getAcpDialogueById(id).catch(() => null);
+  const { team, source: teamSource, error: teamFileError, path: teamFilePath } = await ensureTeamForDialogue({
+    dialogueId: id,
+    cwd: storedDialogue?.cwd || null,
+  });
+  if (teamSource === "file-error") {
+    return NextResponse.json(
+      { error: `project team file rejected (${teamFilePath || "team.json"}): ${teamFileError || "invalid config"}` },
+      { status: 400 },
+    );
+  }
 
   let prepared;
   try {
