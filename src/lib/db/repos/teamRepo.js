@@ -192,7 +192,7 @@ export async function searchBlackboard({ teamId, q, limit = 20 } = {}) {
   const needle = String(q || "").trim();
   if (!needle) return [];
   const db = await getAdapter();
-  const like = `%${needle.replace(/[%_]/g, (c) => `\\${c}`)}%`;
+  const like = `%${needle.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const rows = db.all(
     `SELECT * FROM teamBlackboard
      WHERE teamId = ? AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')

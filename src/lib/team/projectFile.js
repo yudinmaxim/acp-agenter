@@ -29,8 +29,12 @@ const MAX_FILE_BYTES = 64 * 1024;
  * root. Returns the absolute file path or null.
  */
 export function findTeamFile(cwd) {
-  let dir = path.resolve(String(cwd || ""));
-  if (!dir || !fs.existsSync(dir)) return null;
+  const start = String(cwd || "").trim();
+  // An empty cwd must not fall back to process.cwd(): that would seed a
+  // dialogue from whatever team file happens to sit above the app itself.
+  if (!start) return null;
+  let dir = path.resolve(start);
+  if (!fs.existsSync(dir)) return null;
   for (;;) {
     const candidate = path.join(dir, TEAM_FILE_RELPATH);
     if (fs.existsSync(candidate)) return candidate;

@@ -141,9 +141,11 @@ export default function MemoryClient() {
       try {
         const res = await fetch("/api/project-memory/metrics", { cache: "no-store" });
         const data = res.ok ? await res.json() : null;
-        if (!cancelled && data) setMetrics(data);
+        // A failed read falls back to an empty shape: the card renders zeros
+        // instead of an endless "Загрузка…".
+        if (!cancelled) setMetrics(data || { totals: {}, byDay: {}, lastAt: null });
       } catch {
-        /* counters are advisory */
+        if (!cancelled) setMetrics({ totals: {}, byDay: {}, lastAt: null });
       }
     })();
     return () => {
@@ -392,8 +394,8 @@ export default function MemoryClient() {
   const resetMetrics = async () => {
     setMetricsBusy(true);
     try {
-      await fetch("/api/project-memory/metrics", { method: "DELETE" });
-      setMetricsRefresh((v) => v + 1);
+      const res = await fetch("/api/project-memory/metrics", { method: "DELETE" });
+      if (res.ok) setMetricsRefresh((v) => v + 1);
     } finally {
       setMetricsBusy(false);
     }
@@ -430,7 +432,7 @@ export default function MemoryClient() {
   const mcpCalls =
     num(totals.mcpSearch) + num(totals.mcpRemember) + num(totals.mcpDigest) + num(totals.mcpCorrect);
   const kpis = [
-    ["Поиск попал в карточки", pct(searchCalls - num(totals.searchEmpty), searchCalls), "%"],
+    ["Поиск попал в карточки", pct(Math.max(0, searchCalls - num(totals.searchEmpty)), searchCalls), "%"],
     ["Semantic-доля поиска", pct(totals.searchSemantic, searchCalls), "%"],
     ["Промптов с инъекцией", pct(injections, injectionDenominator), "%"],
     ["MCP-вызовов памяти", mcpCalls, ""],
@@ -440,21 +442,27 @@ export default function MemoryClient() {
 
   // Daily activity from the persisted byDay buckets (30 days kept), zero-
   // filled so the chart shows quiet days instead of compressing them away.
+  // Buckets are keyed by UTC date (toISOString), so the sequence is walked in
+  // UTC too — parsing the keys as local dates shifts them for non-UTC zones.
   const dailyData = useMemo(() => {
     const byDay = metrics?.byDay || {};
     const days = Object.keys(byDay).sort();
     if (!days.length) return [];
-    const first = new Date(`${days[0]}T00:00:00`);
-    const last = new Date(`${days[days.length - 1]}T00:00:00`);
+    const parseDay = (key) => {
+      const [y, m, d] = key.split("-").map(Number);
+      return Date.UTC(y || 1970, (m || 1) - 1, d || 1);
+    };
+    const first = parseDay(days[0]);
+    const last = parseDay(days[days.length - 1]);
     const out = [];
-    for (let d = new Date(first); d <= last; d.setDate(d.getDate() + 1)) {
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    for (let t = first; t <= last; t += 86400000) {
+      const key = new Date(t).toISOString().slice(0, 10);
       const b = byDay[key] || {};
       out.push({
-        day: d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" }),
+        day: `${key.slice(8, 10)}.${key.slice(5, 7)}`,
         searches: num(b.searchCalls),
         injections: num(b.relevantInjected) + num(b.relevantCacheHits),
-        writes: num(b.writes) + num(b.turnsHarvested),
+        writes: num(b.writes),
         mcp: num(b.mcpSearch) + num(b.mcpRemember) + num(b.mcpDigest) + num(b.mcpCorrect),
       });
     }

@@ -105,9 +105,14 @@ function providerLabel(providerId) {
 function cachedReadTokens(tokens) {
   const t = tokens || {};
   const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-  return n(
-    t.cached_tokens ?? t.cache_read_input_tokens ?? t.cached_read_tokens
-      ?? t.prompt_tokens_details?.cached_tokens ?? t.input_tokens_details?.cached_tokens,
+  // Largest spelling, not the first present one: a payload carrying
+  // cached_tokens: 0 next to cache_read_input_tokens: 120 must keep the hit.
+  return Math.max(
+    n(t.cached_tokens),
+    n(t.cache_read_input_tokens),
+    n(t.cached_read_tokens),
+    n(t.prompt_tokens_details?.cached_tokens),
+    n(t.input_tokens_details?.cached_tokens),
   );
 }
 
@@ -1075,13 +1080,16 @@ export async function getUsageSeries({ period = "24h", provider = null, connecti
     const parsed = earliest ? Date.parse(earliest) : NaN;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    let first = today.getTime();
     if (Number.isFinite(parsed)) {
       const firstDay = new Date(parsed);
       firstDay.setHours(0, 0, 0, 0);
-      startTime = Math.min(firstDay.getTime(), today.getTime());
-    } else {
-      startTime = today.getTime();
+      first = Math.min(firstDay.getTime(), today.getTime());
     }
+    // Anchor the 370-bucket cap to TODAY, not to the earliest row: anchoring
+    // at the earliest row would put endTime in the past and silently drop
+    // recent usage when history is older than the cap.
+    startTime = Math.max(first, today.getTime() - 369 * DAY);
     bucketCount = Math.max(1, Math.min(370, Math.round((today.getTime() - startTime) / DAY) + 1));
   } else if (period === "30d") {
     bucketMs = DAY;
@@ -1129,17 +1137,20 @@ export async function getUsageSeries({ period = "24h", provider = null, connecti
     const idx = Math.min(Math.floor((t - startTime) / bucketMs), bucketCount - 1);
     const b = buckets[idx];
     const raw = parseJson(r.tokens, {}) || {};
+    // prompt_tokens is already cache-inclusive after canonicalizeUsage()
+    // (cache reads AND Anthropic cache writes are folded into it), so adding
+    // cachedWriteTokens here would count the same tokens twice. The cached
+    // fields stay on the bucket for display only.
     const rowTokens =
       (r.promptTokens || raw.prompt_tokens || raw.input_tokens || 0) +
-      (r.completionTokens || raw.completion_tokens || raw.output_tokens || 0) +
-      cachedWriteTokens(raw);
+      (r.completionTokens || raw.completion_tokens || raw.output_tokens || 0);
     b.promptTokens += r.promptTokens || raw.prompt_tokens || raw.input_tokens || 0;
     b.completionTokens += r.completionTokens || raw.completion_tokens || raw.output_tokens || 0;
     b.cachedTokens += cachedReadTokens(raw);
     b.cachedWriteTokens += cachedWriteTokens(raw);
     b.tokens += rowTokens;
     b.requests += 1;
-    if (typeof r.endpoint === "string" && r.endpoint.startsWith("memory")) {
+    if (r.endpoint === "memory-embedding") {
       b.memoryTokens += rowTokens;
       b.memoryRequests += 1;
     }

@@ -158,8 +158,10 @@ export default function QuotaUsageChart({ readings, providerFilter }) {
     }),
     { tokens: 0, prompt: 0, cached: 0, requests: 0 },
   );
-  const cacheShare = totals.prompt + totals.cached > 0
-    ? Math.round((totals.cached / (totals.prompt + totals.cached)) * 100)
+  // cached is a subset of prompt (canonicalizeUsage folds cache reads into
+  // prompt_tokens), so the share is cached/prompt, not cached/(prompt+cached).
+  const cacheShare = totals.prompt > 0
+    ? Math.round((totals.cached / totals.prompt) * 100)
     : null;
   const avgContext = totals.requests ? Math.round(totals.prompt / totals.requests) : null;
 

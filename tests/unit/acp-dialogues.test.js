@@ -138,4 +138,25 @@ describe("dialogue summaries for web UI", () => {
     });
     expect(Array.isArray(getHostAcpAgents())).toBe(true);
   });
+
+  it("round-trips parallel skill slots through a team-mode toggle", async () => {
+    await repo.upsertAcpDialogue({
+      id: "d-slots",
+      cwd: "/work/alpha",
+      history: [{ role: "user", text: "keep me" }],
+      skillIds: ["review", "memory", ""],
+    });
+    expect((await repo.getAcpDialogueById("d-slots")).skillIds).toEqual(["review", "memory", ""]);
+
+    const on = await repo.setAcpDialogueTeamMode("d-slots", true);
+    expect(on.teamMode).toBe(true);
+    // The narrow toggle must not drop the rest of the data blob.
+    expect(on.skillIds).toEqual(["review", "memory", ""]);
+    expect(on.history).toHaveLength(1);
+
+    const off = await repo.setAcpDialogueTeamMode("d-slots", false);
+    expect(off.teamMode).toBe(false);
+    expect(off.skillIds).toEqual(["review", "memory", ""]);
+    expect(await repo.setAcpDialogueTeamMode("missing", true)).toBeNull();
+  });
 });

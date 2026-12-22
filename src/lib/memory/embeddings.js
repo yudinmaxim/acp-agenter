@@ -75,9 +75,9 @@ export async function embedTexts(texts) {
     // token cost of recall/indexing is invisible in usage stats. The
     // "memory-embedding" endpoint tag lets the stats page break it out.
     const usage = result.usage;
-    if (usage && typeof usage === "object") {
-      const prompt = usage.prompt_tokens ?? usage.input_tokens ?? usage.total_tokens ?? 0;
-      if (prompt > 0) {
+    if (usage && typeof usage === "object" && !usage.estimated) {
+      const prompt = Number(usage.prompt_tokens ?? usage.input_tokens ?? usage.total_tokens ?? 0);
+      if (Number.isFinite(prompt) && prompt > 0) {
         saveRequestUsage({
           provider: modelInfo.provider,
           model: modelInfo.model,
@@ -85,9 +85,9 @@ export async function embedTexts(texts) {
           tokens: {
             prompt_tokens: prompt,
             completion_tokens: 0,
-            total_tokens: usage.total_tokens ?? prompt,
+            total_tokens: Number(usage.total_tokens) || prompt,
           },
-          status: "success",
+          status: "200 OK",
           endpoint: "memory-embedding",
         }).catch(() => {});
       }

@@ -19,7 +19,8 @@ export async function GET(_request, { params }) {
   const { id } = await params;
   try {
     const stored = await getAcpDialogueById(id).catch(() => null);
-    const { team, source, path: filePath, error } = await ensureTeamForDialogue({ dialogueId: id, cwd: stored?.cwd || null });
+    if (!stored) return NextResponse.json({ error: "dialogue not found" }, { status: 404 });
+    const { team, source, path: filePath, error } = await ensureTeamForDialogue({ dialogueId: id, cwd: stored.cwd || null });
     const fileConfig = stored?.cwd ? loadTeamFileConfig(stored.cwd) : null;
     return NextResponse.json({
       team,
@@ -46,6 +47,8 @@ export async function PUT(request, { params }) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
   try {
+    const stored = await getAcpDialogueById(id).catch(() => null);
+    if (!stored) return NextResponse.json({ error: "dialogue not found" }, { status: 404 });
     const team = await upsertTeam({
       dialogueId: id,
       name: body?.name,
@@ -68,6 +71,13 @@ export async function POST(_request, { params }) {
   const { id } = await params;
   try {
     const cwd = await dialogueCwd(id);
+    if (!cwd) {
+      const stored = await getAcpDialogueById(id).catch(() => null);
+      return NextResponse.json(
+        { error: stored ? "dialogue has no working directory" : "dialogue not found" },
+        { status: stored ? 400 : 404 },
+      );
+    }
     const { team, error, path: filePath } = await resyncTeamFromFile({ dialogueId: id, cwd });
     if (!team) {
       return NextResponse.json({ error: error || "resync failed" }, { status: filePath ? 400 : 404 });

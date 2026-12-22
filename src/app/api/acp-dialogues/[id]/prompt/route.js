@@ -77,14 +77,17 @@ export async function POST(request, { params }) {
   let controllerRef = null;
   let keepalive = null;
   let released = false;
-  const release = () => {
-    if (released) return;
-    released = true;
-    prepared.release();
+  const stopKeepalive = () => {
     if (keepalive) {
       clearInterval(keepalive);
       keepalive = null;
     }
+  };
+  const release = () => {
+    if (released) return;
+    released = true;
+    prepared.release();
+    stopKeepalive();
   };
 
   const send = (event) => {
@@ -92,8 +95,11 @@ export async function POST(request, { params }) {
     try {
       controllerRef.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
     } catch {
+      // The client is gone, but the turn keeps running and must keep the
+      // per-dialogue lock until it finishes: releasing it here would let a
+      // second prompt start in parallel and race on the persisted history.
       closed = true;
-      release();
+      stopKeepalive();
     }
   };
 
@@ -106,7 +112,7 @@ export async function POST(request, { params }) {
           controllerRef.enqueue(encoder.encode(": ping\n\n"));
         } catch {
           closed = true;
-          release();
+          stopKeepalive();
         }
       }, KEEPALIVE_MS);
 
@@ -151,8 +157,9 @@ export async function POST(request, { params }) {
     cancel() {
       // Let the running turn finish and persist instead of discarding work when
       // a browser tab closes; the child is disposed in runAcpDialoguePrompt.
+      // The lock is released by the turn's own finally, never here.
       closed = true;
-      release();
+      stopKeepalive();
     },
   });
 

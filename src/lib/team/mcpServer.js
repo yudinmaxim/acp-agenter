@@ -164,7 +164,10 @@ const TOOLS = [
 function resolveCaller(team, agent) {
   const roster = Array.isArray(team?.roster) ? team.roster : [];
   const wanted = String(agent || "").trim();
-  return roster.find((m) => m.name === wanted || m.provider === wanted) || null;
+  // Exact name wins: a member name may also be another member's provider id.
+  return roster.find((m) => m.name === wanted)
+    || roster.find((m) => m.provider === wanted)
+    || null;
 }
 
 /** Resolve a `to` address to a stored toAgent value ('all' or a member name). */
@@ -175,7 +178,8 @@ function resolveRecipient(team, to) {
     if (!team.lead) return { error: "team has no lead" };
     return { to: team.lead };
   }
-  const member = (team.roster || []).find((m) => m.name === wanted || m.provider === wanted);
+  const member = (team.roster || []).find((m) => m.name === wanted)
+    || (team.roster || []).find((m) => m.provider === wanted);
   if (!member) return { error: `unknown recipient "${wanted}" — use a roster member name, 'lead', or 'all'` };
   return { to: member.name };
 }
@@ -298,9 +302,16 @@ async function callTool(name, args = {}, ctx) {
         let closed = 0;
         if (args.stepId) {
           const wanted = String(args.stepId).trim();
-          const step = (await listPlanSteps({ teamId: team.id }))
-            .find((s) => s.id === wanted || s.id.startsWith(wanted));
-          if (!step) return textResult(`plan step not found: ${args.stepId}`, true);
+          const steps = await listPlanSteps({ teamId: team.id });
+          const matches = steps.filter((s) => s.id === wanted || s.id.startsWith(wanted));
+          if (matches.length === 0) return textResult(`plan step not found: ${args.stepId}`, true);
+          if (matches.length > 1) {
+            return textResult(
+              `plan step id "${wanted}" is ambiguous (${matches.map((s) => String(s.id).slice(0, 8)).join(", ")}) — pass a longer id`,
+              true,
+            );
+          }
+          const step = matches[0];
           if (step.agent !== author && author !== team.lead) {
             return textResult(`plan step ${String(step.id).slice(0, 8)} belongs to ${step.agent} — only they or the lead can close it`, true);
           }

@@ -180,9 +180,15 @@ async function runMemberTurn({
     unsubscribe?.();
     throw new Error("failed to send session/prompt to child");
   }
-  const result = await done;
-  unsubscribe?.();
-  clearTimeout(stallTimer);
+  let result;
+  try {
+    result = await done;
+  } finally {
+    // A rejected prompt (RPC error, stall) must not leave the listener or the
+    // stall timer behind either.
+    unsubscribe?.();
+    clearTimeout(stallTimer);
+  }
   if (promptUsage?.prompt_tokens && !promptUsage.completion_tokens && assistantText) {
     promptUsage = { ...promptUsage, completion_tokens: estimateTokens(assistantText), estimated_completion: true };
   }
@@ -262,6 +268,7 @@ export async function runTeamDialoguePrompt({
         history,
         historyDropped: stored.historyDropped || 0,
         skillId: stored.skillId || "none",
+        skillIds: stored.skillIds,
         appliedSkills: stored.appliedSkills || [],
         executionMode: stored.executionMode || "development",
         teamMode: stored.teamMode,

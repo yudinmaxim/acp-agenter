@@ -73,6 +73,7 @@ export default function TokenBreakdownChart({ period }) {
         t: b.t,
         label: axisLabel(b.t, period),
         tokens: b.tokens,
+        promptTokens: b.promptTokens,
         cached: b.cachedTokens,
         memory: b.memoryTokens,
         requests: b.requests,
@@ -86,17 +87,18 @@ export default function TokenBreakdownChart({ period }) {
       chartData.reduce(
         (acc, d) => ({
           tokens: acc.tokens + d.tokens,
+          prompt: acc.prompt + d.promptTokens,
           cached: acc.cached + d.cached,
           memory: acc.memory + d.memory,
           memoryRequests: acc.memoryRequests + d.memoryRequests,
           requests: acc.requests + d.requests,
         }),
-        { tokens: 0, cached: 0, memory: 0, memoryRequests: 0, requests: 0 },
+        { tokens: 0, prompt: 0, cached: 0, memory: 0, memoryRequests: 0, requests: 0 },
       ),
     [chartData],
   );
 
-  const cacheShare = totals.tokens > 0 ? Math.round((totals.cached / totals.tokens) * 100) : null;
+  const cacheShare = totals.prompt > 0 ? Math.round((totals.cached / totals.prompt) * 100) : null;
   const memoryShare = totals.tokens > 0 ? Math.round((totals.memory / totals.tokens) * 100) : null;
   const hasData = totals.tokens > 0;
 

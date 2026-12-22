@@ -974,6 +974,10 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     const promptText = extractPromptText(prompt);
     if (!promptText) return fail(id, INVALID_PARAMS, "session/prompt requires a text prompt");
     if (dialogue.promptInFlight) return fail(id, INVALID_PARAMS, "session/prompt already in progress");
+    // A cancel only stops the member child whose turn is live; the run loop
+    // must stop too, or it goes on to the next recipient and drains mail.
+    const cancelSeqAtEntry = dialogue.cancelSeq || 0;
+    const isCancelled = () => (dialogue.cancelSeq || 0) > cancelSeqAtEntry;
 
     const { members: mentioned, unknown, leadMissing } = parseMentions(team, promptText);
     if (leadMissing) {
@@ -1100,6 +1104,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
 
     const drainMail = async () => {
       for (;;) {
+        if (isCancelled()) return;
         if (state.totalTurns >= MAX_TEAM_TURNS_PER_RUN) {
           emitLimitOnce(`team turn cap reached (${MAX_TEAM_TURNS_PER_RUN}/run)`);
           return;
@@ -1144,6 +1149,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
 
     try {
       for (const member of recipients) {
+        if (isCancelled()) break;
         try {
           await memberTurn(member, { kind: "task", taskText: promptText });
         } catch (err) {
@@ -1158,9 +1164,14 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
         }
         await drainMail();
       }
-      await drainMail();
-      reply(id, { stopReason: "end_turn" });
-      log("info", `team prompt completed session=${sessionId} turns=${state.totalTurns} recipients=${recipients.map((m) => m.name).join(",")}`);
+      if (!isCancelled()) await drainMail();
+      if (isCancelled()) {
+        reply(id, { stopReason: "cancelled" });
+        log("info", `team prompt cancelled session=${sessionId} turns=${state.totalTurns}`);
+      } else {
+        reply(id, { stopReason: "end_turn" });
+        log("info", `team prompt completed session=${sessionId} turns=${state.totalTurns} recipients=${recipients.map((m) => m.name).join(",")}`);
+      }
     } catch (err) {
       log("error", `team prompt failed session=${sessionId}: ${err?.message || err}`);
       fail(id, INTERNAL_ERROR, `team prompt failed: ${err?.message || err}`);

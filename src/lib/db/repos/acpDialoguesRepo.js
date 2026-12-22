@@ -167,6 +167,9 @@ export async function upsertAcpDialogue(dialogue) {
       skillId: dialogue.skillId || "none",
       appliedSkills: dialogue.appliedSkills || [],
       executionMode: dialogue.executionMode || "development",
+      // Parallel skill slots live only in this blob (there is no column), so
+      // every writer must round-trip it or a restart drops slots 2/3.
+      ...(Array.isArray(dialogue.skillIds) ? { skillIds: dialogue.skillIds } : {}),
       // Tri-state team switch: undefined = legacy (team runs when a roster
       // exists), true = forced on, false = forced off. Only persisted when
       // explicitly set so older writers cannot silently flip the mode.
@@ -191,9 +194,23 @@ export async function deleteAcpDialogue(id) {
 /**
  * Flip the per-dialogue team-mode switch. The roster itself is untouched —
  * disabling only stops prompts from routing through the team runtime.
+ *
+ * This is a narrow field update, not a full upsert: a prompt turn may be
+ * persisting history/childSessions concurrently, and rewriting the whole
+ * `data` blob from a stale read would drop that turn (or the toggle).
  */
 export async function setAcpDialogueTeamMode(id, enabled) {
-  const stored = await getAcpDialogueById(id);
-  if (!stored) return null;
-  return upsertAcpDialogue({ ...stored, teamMode: enabled === true });
+  const db = await getAdapter();
+  return db.transaction(() => {
+    const row = db.get("SELECT * FROM acpDialogues WHERE id = ?", [id]);
+    if (!row) return null;
+    const data = { ...parseJson(row.data, {}) };
+    if (enabled === true) data.teamMode = true;
+    else data.teamMode = false;
+    db.run(
+      "UPDATE acpDialogues SET data = ?, updatedAt = ? WHERE id = ?",
+      [stringifyJson(data), new Date().toISOString(), id],
+    );
+    return rowToDialogue(db.get("SELECT * FROM acpDialogues WHERE id = ?", [id]));
+  });
 }
