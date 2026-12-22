@@ -96,6 +96,29 @@ function providerLabel(providerId) {
   return AI_PROVIDERS[providerId]?.name || providerId;
 }
 
+/**
+ * Cached-read tokens arrive under several vendor spellings: REST paths emit
+ * `cached_tokens` / `cache_read_input_tokens` (or the nested
+ * `*_tokens_details.cached_tokens`), ACP children emit `cached_read_tokens`.
+ * Reading only the first two silently dropped every ACP cache hit.
+ */
+function cachedReadTokens(tokens) {
+  const t = tokens || {};
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  return n(
+    t.cached_tokens ?? t.cache_read_input_tokens ?? t.cached_read_tokens
+      ?? t.prompt_tokens_details?.cached_tokens ?? t.input_tokens_details?.cached_tokens,
+  );
+}
+
+/** Cache-write tokens (Anthropic `cache_creation_input_tokens`) are billed
+ * input on top of `input_tokens`, so they count toward consumption. */
+function cachedWriteTokens(tokens) {
+  const t = tokens || {};
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  return n(t.cache_creation_input_tokens ?? t.cache_write_input_tokens ?? t.cache_write_tokens);
+}
+
 export function isProviderAccountKey(key) {
   return typeof key === "string" && key.startsWith(PROVIDER_ACCOUNT_PREFIX);
 }
@@ -103,7 +126,7 @@ export function isProviderAccountKey(key) {
 function aggregateEntryToDay(day, entry) {
   const promptTokens = entry.tokens?.prompt_tokens || entry.tokens?.input_tokens || 0;
   const completionTokens = entry.tokens?.completion_tokens || entry.tokens?.output_tokens || 0;
-  const cachedTokens = entry.tokens?.cached_tokens || entry.tokens?.cache_read_input_tokens || 0;
+  const cachedTokens = cachedReadTokens(entry.tokens);
   const cost = entry.cost || 0;
   const vals = { promptTokens, completionTokens, cachedTokens, cost };
 
@@ -465,7 +488,7 @@ export async function backfillDailyAccounts(dateKeys) {
         const vals = {
           promptTokens: r.promptTokens || tokens.prompt_tokens || 0,
           completionTokens: r.completionTokens || tokens.completion_tokens || 0,
-          cachedTokens: tokens.cached_tokens || tokens.cache_read_input_tokens || 0,
+          cachedTokens: cachedReadTokens(tokens),
           cost: r.cost || 0,
         };
         const key = r.connectionId
@@ -601,7 +624,7 @@ export async function getUsageStats(period = "all") {
         endpoint: r.endpoint || "",
         promptTokens: t.prompt_tokens || t.input_tokens || 0,
         completionTokens: t.completion_tokens || t.output_tokens || 0,
-        cachedTokens: t.cached_tokens || t.cache_read_input_tokens || 0,
+        cachedTokens: cachedReadTokens(t),
         status: r.status || "ok",
       };
     })
@@ -826,7 +849,7 @@ export async function getUsageStats(period = "all") {
       const tokens = parseJson(r.tokens, {}) || {};
       const promptTokens = tokens.prompt_tokens || 0;
       const completionTokens = tokens.completion_tokens || 0;
-      const cachedTokens = tokens.cached_tokens || tokens.cache_read_input_tokens || 0;
+      const cachedTokens = cachedReadTokens(tokens);
       const entryCost = r.cost || 0;
       const providerDisplayName = providerNodeNameMap[r.provider] || r.provider;
 
@@ -1053,22 +1076,32 @@ export async function getUsageSeries({ period = "24h", provider = null, connecti
   }
 
   const rows = db.all(
-    `SELECT timestamp, promptTokens, completionTokens FROM usageHistory WHERE ${conditions.join(" AND ")}`,
+    `SELECT timestamp, promptTokens, completionTokens, tokens FROM usageHistory WHERE ${conditions.join(" AND ")}`,
     params,
   );
 
   const buckets = Array.from({ length: bucketCount }, (_, i) => ({
     t: startTime + i * bucketMs,
     tokens: 0,
+    promptTokens: 0,
+    completionTokens: 0,
+    cachedTokens: 0,
+    cachedWriteTokens: 0,
     requests: 0,
   }));
   const endTime = startTime + bucketCount * bucketMs;
   for (const r of rows) {
-    const t = new Date(r.timestamp).getTime();
-    if (t < startTime || t >= endTime) continue;
+    const t = Date.parse(r.timestamp);
+    if (!Number.isFinite(t) || t < startTime || t >= endTime) continue;
     const idx = Math.min(Math.floor((t - startTime) / bucketMs), bucketCount - 1);
-    buckets[idx].tokens += (r.promptTokens || 0) + (r.completionTokens || 0);
-    buckets[idx].requests += 1;
+    const b = buckets[idx];
+    const raw = parseJson(r.tokens, {}) || {};
+    b.promptTokens += r.promptTokens || raw.prompt_tokens || raw.input_tokens || 0;
+    b.completionTokens += r.completionTokens || raw.completion_tokens || raw.output_tokens || 0;
+    b.cachedTokens += cachedReadTokens(raw);
+    b.cachedWriteTokens += cachedWriteTokens(raw);
+    b.tokens = b.promptTokens + b.completionTokens + b.cachedWriteTokens;
+    b.requests += 1;
   }
   return buckets;
 }

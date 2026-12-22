@@ -132,6 +132,10 @@ export default function QuotaUsageChart({ readings, providerFilter }) {
         t: b.t,
         label: axisLabel(b.t, period),
         tokens: b.tokens,
+        promptTokens: b.promptTokens,
+        completionTokens: b.completionTokens,
+        cachedTokens: b.cachedTokens,
+        contextAvg: b.requests ? Math.round(b.promptTokens / b.requests) : null,
         requests: b.requests,
         remaining,
       };
@@ -140,6 +144,24 @@ export default function QuotaUsageChart({ readings, providerFilter }) {
 
   const hasTokens = chartData.some((d) => d.tokens > 0);
   const hasRemaining = chartData.some((d) => d.remaining != null);
+  const hasCached = chartData.some((d) => d.cachedTokens > 0);
+
+  // Period totals for the footer: cache hit share and the average context
+  // ("memory") each request carried — the two efficiency numbers the raw
+  // token bars alone do not show.
+  const totals = chartData.reduce(
+    (acc, d) => ({
+      tokens: acc.tokens + d.tokens,
+      prompt: acc.prompt + d.promptTokens,
+      cached: acc.cached + d.cachedTokens,
+      requests: acc.requests + d.requests,
+    }),
+    { tokens: 0, prompt: 0, cached: 0, requests: 0 },
+  );
+  const cacheShare = totals.prompt + totals.cached > 0
+    ? Math.round((totals.cached / (totals.prompt + totals.cached)) * 100)
+    : null;
+  const avgContext = totals.requests ? Math.round(totals.prompt / totals.requests) : null;
 
   return (
     <div className="space-y-3">
@@ -219,20 +241,34 @@ export default function QuotaUsageChart({ readings, providerFilter }) {
                 borderRadius: "8px",
                 fontSize: "12px",
               }}
-              formatter={(value, name) =>
-                name === "tokens"
-                  ? [fmtTokens(value), "Токены"]
-                  : value == null
-                    ? ["—", "Остаток"]
-                    : [`${value}%`, "Остаток квоты"]
-              }
-              labelFormatter={(label, payload) =>
-                payload?.[0]?.payload?.requests != null
-                  ? `${label} · запросов: ${payload[0].payload.requests}`
-                  : label
-              }
+              formatter={(value, name) => {
+                if (name === "tokens") return [fmtTokens(value), "Токены"];
+                if (name === "cachedTokens") return [fmtTokens(value), "Из кэша"];
+                if (name === "remaining") {
+                  return value == null ? ["—", "Остаток"] : [`${value}%`, "Остаток квоты"];
+                }
+                return [value, name];
+              }}
+              labelFormatter={(label, payload) => {
+                const p = payload?.[0]?.payload;
+                if (!p) return label;
+                const parts = [`${label} · запросов: ${p.requests}`];
+                if (p.contextAvg != null) parts.push(`контекст ~${fmtTokens(p.contextAvg)}`);
+                return parts.join(" · ");
+              }}
             />
             <Bar yAxisId="tokens" dataKey="tokens" fill="#6366f1" radius={[2, 2, 0, 0]} maxBarSize={period === "30d" ? 18 : 10} />
+            {hasCached && (
+              <Line
+                yAxisId="tokens"
+                type="monotone"
+                dataKey="cachedTokens"
+                stroke="#10b981"
+                strokeWidth={2}
+                dot={false}
+                connectNulls
+              />
+            )}
             <Line
               yAxisId="remaining"
               type="stepAfter"
@@ -249,8 +285,15 @@ export default function QuotaUsageChart({ readings, providerFilter }) {
         <p className="text-xs text-text-muted">
           Столбцы — токены из журнала использования ({selected.provider}
           {connectionIdOf(selected.id) ? ` · ${connectionIdOf(selected.id).slice(0, 8)}` : ""}),
-          линия — измеренный остаток квоты. Расхождение показывает расход, который провайдер
-          списал мимо учёта.
+          зелёная линия — прочитано из кэша, янтарная — измеренный остаток квоты.
+          {totals.requests > 0 && (
+            <>
+              {" "}За период: {fmtTokens(totals.tokens)} токенов в {totals.requests} запросах
+              {cacheShare != null && `, из кэша ${cacheShare}%`}
+              {avgContext != null && `, контекст ~${fmtTokens(avgContext)} токенов на запрос`}
+              .
+            </>
+          )}
         </p>
       )}
     </div>
