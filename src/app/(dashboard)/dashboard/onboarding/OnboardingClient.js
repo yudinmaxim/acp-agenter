@@ -40,7 +40,8 @@ const SECTIONS = [
   {
     href: "/dashboard/host-runner",
     title: "Host Runner",
-    text: "Белый список команд, которые агенты могут запускать на хосте (тесты, php, docker). Правится только подписанными изменениями.",
+    containerOnly: true,
+    text: "Белый список команд, которые агенты могут запускать на хосте (тесты, php, docker). Актуально только при запуске в контейнере с host-runner демоном. Правится только подписанными изменениями.",
   },
   {
     href: "/dashboard/acp-permissions",
@@ -358,9 +359,11 @@ export default function OnboardingClient() {
         <div>
           <h1 className="text-xl font-bold text-text-main">Начало работы</h1>
           <p className="text-sm text-text-muted mt-1">
-            Хостовая часть AcpAgenter: демон host-runner, инструменты хоста, Headroom,
-            ACP-агенты, VPN и docker-команды. Всё опционально — сам роутер работает и без этого;
-            у каждого раздела есть справка «Что это и зачем?».
+            Базовая настройка AcpAgenter — актуальна при любом способе запуска (контейнер,
+            bare metal, VM): провайдеры, MCP, ACP-агенты, Headroom, скиллы. Ниже отдельным
+            блоком — разделы, которые нужны только при запуске в Docker-контейнере с
+            host-runner демоном на хосте; при запуске без контейнера они не применимы.
+            У каждого раздела есть справка «Что это и зачем?».
           </p>
         </div>
         <div className="flex gap-2">
@@ -378,6 +381,153 @@ export default function OnboardingClient() {
           Не удалось прочитать статус: {statusError}
         </Card>
       )}
+
+      {/* ── Any deployment ── */}
+      <div>
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">
+          Основная настройка — любой запуск
+        </h2>
+        <p className="text-xs text-text-muted mt-1 mb-3">
+          Актуально независимо от того, где крутится AcpAgenter: Docker-контейнер, bare metal
+          или VM. Агентам не нужны ни демон, ни VPN, ни docker-доступ.
+        </p>
+      </div>
+
+      {/* Headroom */}
+      <Card
+        title="Headroom (token saver)"
+        subtitle="сжатие контекста для REST-пути; полные настройки — на странице Token Saver"
+        action={
+          <Button size="sm" variant="ghost" onClick={loadHeadroom} disabled={busy}>
+            Обновить
+          </Button>
+        }
+      >
+        <HelpNote>
+          <p>
+            Headroom — локальный прокси, который сжимает контекст запросов к REST-моделям
+            (ACP-агенты идут мимо него), экономя токены.
+          </p>
+          <p>
+            Здесь видны статус «запущен/установлен», версия, URL и extras (
+            <code className="font-mono">code</code>, <code className="font-mono">ml</code>). «Старт»/«Стоп»
+            управляют локальным процессом; тонкие настройки (уровень сжатия, автостарт) — на странице Token Saver.
+          </p>
+        </HelpNote>
+        {!headroom ? (
+          <p className="text-sm text-text-muted">Загрузка…</p>
+        ) : headroom.error ? (
+          <p className="text-sm text-red-400">{headroom.error}</p>
+        ) : (
+          <div className="space-y-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant={headroom.running ? "success" : "warning"}>
+                {headroom.running ? "запущен" : "остановлен"}
+              </Badge>
+              <Badge variant={headroom.installed ? "success" : "error"}>
+                {headroom.installed ? "установлен" : "не установлен"}
+              </Badge>
+              {headroom.version && <span className="text-text-muted">v{headroom.version}</span>}
+              {headroom.url && <span className="font-mono text-xs text-text-muted">{headroom.url}</span>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
+              <span>extras:</span>
+              <Badge variant={headroom.extras?.code ? "success" : "warning"}>code</Badge>
+              <Badge variant={headroom.extras?.ml ? "success" : "warning"}>ml</Badge>
+              {!headroom.localUrl && <span>внешний URL — локальный старт недоступен</span>}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" onClick={() => headroomAction("start")} disabled={busy || !headroom.canStart}>
+                Старт
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => headroomAction("stop")} disabled={busy || !headroom.running}>
+                Стоп
+              </Button>
+              <Link href="/dashboard/token-saver">
+                <Button size="sm" variant="ghost">Настройки →</Button>
+              </Link>
+            </div>
+          </div>
+        )}
+      </Card>
+
+      {/* ACP agents */}
+      <Card
+        title="ACP-агенты"
+        subtitle="каталог агента, публикуемые модели и per-agent proxy — редактируются на карточке провайдера"
+        action={
+          <Button size="sm" variant="ghost" onClick={() => loadAcpAgents({ probe: true })} disabled={busy || acpBusy}>
+            Проверить всех
+          </Button>
+        }
+      >
+        <HelpNote>
+          <p>
+            ACP-агенты (Codex, OpenCode, Koda, Cursor, …) запускаются как локальные процессы
+            и общаются по протоколу ACP; это не API-провайдеры.
+          </p>
+          <p>
+            Строка показывает, установлен ли бинарь, включён ли агент, сколько моделей опубликовано
+            и какой у него proxy. «Адаптер» ставит недостающий bridge-пакет, «Каталог» перечитывает
+            модели из самого агента, «Настроить» открывает карточку провайдера со всеми правками.
+          </p>
+        </HelpNote>
+        {!Array.isArray(acpAgents) ? (
+          <p className="text-sm text-text-muted">{acpAgents?.error || "Загрузка…"}</p>
+        ) : acpAgents.length === 0 ? (
+          <p className="text-sm text-text-muted">ACP-агенты не зарегистрированы.</p>
+        ) : (
+          <div className="space-y-2">
+            {acpAgents.map((agent) => (
+              <div key={agent.providerId} className="flex flex-wrap items-center gap-2 p-2 rounded-[10px] border border-border-subtle">
+                <Badge
+                  variant={
+                    agent.status === "working"
+                      ? "success"
+                      : agent.status === "missing"
+                        ? "warning"
+                        : "error"
+                  }
+                >
+                  {agent.status}
+                </Badge>
+                <span className="font-mono text-sm">{agent.providerId}</span>
+                {agent.enabled === false && <Badge variant="warning">выключен</Badge>}
+                {Array.isArray(agent.enabledModels) && (
+                  <span className="text-xs text-text-muted">моделей: {agent.enabledModels.length}</span>
+                )}
+                {agent.proxyUrl && <span className="text-xs text-text-muted truncate max-w-[240px]">proxy: {agent.proxyUrl}</span>}
+                <div className="flex gap-1 ml-auto">
+                  {agent.setup?.needed && (
+                    <Button size="sm" variant="secondary" onClick={() => acpAction(agent.providerId, "install")} disabled={busy || acpBusy === agent.providerId}>
+                      Адаптер
+                    </Button>
+                  )}
+                  <Button size="sm" variant="ghost" onClick={() => acpAction(agent.providerId, "sync")} disabled={busy || acpBusy === agent.providerId}>
+                    Каталог
+                  </Button>
+                  <Link href={`/dashboard/providers/${encodeURIComponent(agent.providerId)}`}>
+                    <Button size="sm" variant="ghost">Настроить →</Button>
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      {/* ── Container deployment only ── */}
+      <div>
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">
+          Запуск в контейнере — только для Docker-деплоя
+        </h2>
+        <p className="text-xs text-text-muted mt-1 mb-3">
+          Эти разделы работают через host-runner: мост между контейнером и хостом, где живут
+          systemd-демон, VPN-контейнеры, docker и файлы проекта. При запуске AcpAgenter
+          напрямую на хосте или VM весь этот блок можно игнорировать — роутер и ACP-агенты
+          работают без него.
+        </p>
+      </div>
 
       {/* Host-runner daemon */}
       <Card title="Host-runner демон" subtitle="systemd --user сервис на хосте">
@@ -506,129 +656,6 @@ export default function OnboardingClient() {
                 </span>
               </div>
             )}
-          </div>
-        )}
-      </Card>
-
-      {/* Headroom */}
-      <Card
-        title="Headroom (token saver)"
-        subtitle="сжатие контекста для REST-пути; полные настройки — на странице Token Saver"
-        action={
-          <Button size="sm" variant="ghost" onClick={loadHeadroom} disabled={busy}>
-            Обновить
-          </Button>
-        }
-      >
-        <HelpNote>
-          <p>
-            Headroom — локальный прокси, который сжимает контекст запросов к REST-моделям
-            (ACP-агенты идут мимо него), экономя токены.
-          </p>
-          <p>
-            Здесь видны статус «запущен/установлен», версия, URL и extras (
-            <code className="font-mono">code</code>, <code className="font-mono">ml</code>). «Старт»/«Стоп»
-            управляют локальным процессом; тонкие настройки (уровень сжатия, автостарт) — на странице Token Saver.
-          </p>
-        </HelpNote>
-        {!headroom ? (
-          <p className="text-sm text-text-muted">Загрузка…</p>
-        ) : headroom.error ? (
-          <p className="text-sm text-red-400">{headroom.error}</p>
-        ) : (
-          <div className="space-y-3 text-sm">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={headroom.running ? "success" : "warning"}>
-                {headroom.running ? "запущен" : "остановлен"}
-              </Badge>
-              <Badge variant={headroom.installed ? "success" : "error"}>
-                {headroom.installed ? "установлен" : "не установлен"}
-              </Badge>
-              {headroom.version && <span className="text-text-muted">v{headroom.version}</span>}
-              {headroom.url && <span className="font-mono text-xs text-text-muted">{headroom.url}</span>}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
-              <span>extras:</span>
-              <Badge variant={headroom.extras?.code ? "success" : "warning"}>code</Badge>
-              <Badge variant={headroom.extras?.ml ? "success" : "warning"}>ml</Badge>
-              {!headroom.localUrl && <span>внешний URL — локальный старт недоступен</span>}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="secondary" onClick={() => headroomAction("start")} disabled={busy || !headroom.canStart}>
-                Старт
-              </Button>
-              <Button size="sm" variant="secondary" onClick={() => headroomAction("stop")} disabled={busy || !headroom.running}>
-                Стоп
-              </Button>
-              <Link href="/dashboard/token-saver">
-                <Button size="sm" variant="ghost">Настройки →</Button>
-              </Link>
-            </div>
-          </div>
-        )}
-      </Card>
-
-      {/* ACP agents */}
-      <Card
-        title="ACP-агенты"
-        subtitle="каталог агента, публикуемые модели и per-agent proxy — редактируются на карточке провайдера"
-        action={
-          <Button size="sm" variant="ghost" onClick={() => loadAcpAgents({ probe: true })} disabled={busy || acpBusy}>
-            Проверить всех
-          </Button>
-        }
-      >
-        <HelpNote>
-          <p>
-            ACP-агенты (Codex, OpenCode, Koda, Cursor, …) запускаются как локальные процессы
-            и общаются по протоколу ACP; это не API-провайдеры.
-          </p>
-          <p>
-            Строка показывает, установлен ли бинарь, включён ли агент, сколько моделей опубликовано
-            и какой у него proxy. «Адаптер» ставит недостающий bridge-пакет, «Каталог» перечитывает
-            модели из самого агента, «Настроить» открывает карточку провайдера со всеми правками.
-          </p>
-        </HelpNote>
-        {!Array.isArray(acpAgents) ? (
-          <p className="text-sm text-text-muted">{acpAgents?.error || "Загрузка…"}</p>
-        ) : acpAgents.length === 0 ? (
-          <p className="text-sm text-text-muted">ACP-агенты не зарегистрированы.</p>
-        ) : (
-          <div className="space-y-2">
-            {acpAgents.map((agent) => (
-              <div key={agent.providerId} className="flex flex-wrap items-center gap-2 p-2 rounded-[10px] border border-border-subtle">
-                <Badge
-                  variant={
-                    agent.status === "working"
-                      ? "success"
-                      : agent.status === "missing"
-                        ? "warning"
-                        : "error"
-                  }
-                >
-                  {agent.status}
-                </Badge>
-                <span className="font-mono text-sm">{agent.providerId}</span>
-                {agent.enabled === false && <Badge variant="warning">выключен</Badge>}
-                {Array.isArray(agent.enabledModels) && (
-                  <span className="text-xs text-text-muted">моделей: {agent.enabledModels.length}</span>
-                )}
-                {agent.proxyUrl && <span className="text-xs text-text-muted truncate max-w-[240px]">proxy: {agent.proxyUrl}</span>}
-                <div className="flex gap-1 ml-auto">
-                  {agent.setup?.needed && (
-                    <Button size="sm" variant="secondary" onClick={() => acpAction(agent.providerId, "install")} disabled={busy || acpBusy === agent.providerId}>
-                      Адаптер
-                    </Button>
-                  )}
-                  <Button size="sm" variant="ghost" onClick={() => acpAction(agent.providerId, "sync")} disabled={busy || acpBusy === agent.providerId}>
-                    Каталог
-                  </Button>
-                  <Link href={`/dashboard/providers/${encodeURIComponent(agent.providerId)}`}>
-                    <Button size="sm" variant="ghost">Настроить →</Button>
-                  </Link>
-                </div>
-              </div>
-            ))}
           </div>
         )}
       </Card>
@@ -783,7 +810,10 @@ export default function OnboardingClient() {
               href={s.href}
               className="block p-3 rounded-[10px] border border-border-subtle hover:border-brand-500/40 hover:bg-surface-2 transition-colors"
             >
-              <div className="text-sm font-semibold text-text-main">{s.title}</div>
+              <div className="flex items-center gap-2">
+                <div className="text-sm font-semibold text-text-main">{s.title}</div>
+                {s.containerOnly && <Badge variant="warning">контейнер</Badge>}
+              </div>
               <div className="text-xs text-text-muted mt-1">{s.text}</div>
             </Link>
           ))}
