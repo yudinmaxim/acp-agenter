@@ -13,6 +13,7 @@
  */
 
 import { getSettings } from "../localDb.js";
+import { saveRequestUsage } from "../usageDb.js";
 import { getModelInfo } from "../../sse/services/model.js";
 import { getProviderCredentials } from "../../sse/services/auth.js";
 import { handleEmbeddingsCore } from "open-sse/handlers/embeddingsCore.js";
@@ -69,6 +70,28 @@ export async function embedTexts(texts) {
       Array.isArray(entry?.embedding) ? entry.embedding : null
     );
     if (vectors.length !== input.length || vectors.some((vec) => !vec?.length)) return null;
+
+    // Memory embeddings bypass the /v1/embeddings route, so without this the
+    // token cost of recall/indexing is invisible in usage stats. The
+    // "memory-embedding" endpoint tag lets the stats page break it out.
+    const usage = result.usage;
+    if (usage && typeof usage === "object") {
+      const prompt = usage.prompt_tokens ?? usage.input_tokens ?? usage.total_tokens ?? 0;
+      if (prompt > 0) {
+        saveRequestUsage({
+          provider: modelInfo.provider,
+          model: modelInfo.model,
+          connectionId: credentials.connectionId ?? null,
+          tokens: {
+            prompt_tokens: prompt,
+            completion_tokens: 0,
+            total_tokens: usage.total_tokens ?? prompt,
+          },
+          status: "success",
+          endpoint: "memory-embedding",
+        }).catch(() => {});
+      }
+    }
     return vectors;
   } catch {
     return null;

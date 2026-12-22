@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getUsageSeries } from "@/lib/usageDb";
 
-const VALID_PERIODS = new Set(["24h", "7d", "30d"]);
+const VALID_PERIODS = new Set(["today", "24h", "7d", "30d", "60d", "all"]);
 
 /**
  * Token-consumption series for one provider/connection, bucketed for overlay

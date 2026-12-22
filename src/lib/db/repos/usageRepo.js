@@ -1039,27 +1039,58 @@ export async function getChartData(period = "7d") {
  * readings by timestamp instead of matching locale-formatted labels.
  *
  * @param {{ period?: string, provider?: string|null, connectionId?: string|null }} opts
- *   period: "24h" → 24 hourly buckets, "7d" → 168 hourly, "30d" → 30 daily.
+ *   period mirrors /api/usage/chart: "today"/"24h" hourly, "7d" hourly,
+ *   "30d"/"60d"/"all" daily. Buckets also carry `memoryTokens` — rows whose
+ *   endpoint is tagged "memory-*" (embedding calls made by the memory
+ *   subsystem, which bypass the /v1/embeddings route).
  */
 export async function getUsageSeries({ period = "24h", provider = null, connectionId = null } = {}) {
   const db = await getAdapter();
   const now = Date.now();
+  const DAY = 86400000;
+  const HOUR = 3600000;
 
   let bucketMs;
   let bucketCount;
   let startTime;
-  if (period === "7d") {
-    bucketMs = 3600000;
+  if (period === "today") {
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+    bucketMs = HOUR;
+    bucketCount = 24;
+    startTime = startOfDay.getTime();
+  } else if (period === "7d") {
+    bucketMs = HOUR;
     bucketCount = 168;
     startTime = now - bucketCount * bucketMs;
-  } else if (period === "30d") {
-    bucketMs = 86400000;
+  } else if (period === "60d") {
+    bucketMs = DAY;
+    bucketCount = 60;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    startTime = today.getTime() - (bucketCount - 1) * bucketMs;
+  } else if (period === "all") {
+    bucketMs = DAY;
+    const earliest = db.get(`SELECT MIN(timestamp) AS t FROM usageHistory`)?.t;
+    const parsed = earliest ? Date.parse(earliest) : NaN;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (Number.isFinite(parsed)) {
+      const firstDay = new Date(parsed);
+      firstDay.setHours(0, 0, 0, 0);
+      startTime = Math.min(firstDay.getTime(), today.getTime());
+    } else {
+      startTime = today.getTime();
+    }
+    bucketCount = Math.max(1, Math.min(370, Math.round((today.getTime() - startTime) / DAY) + 1));
+  } else if (period === "30d") {
+    bucketMs = DAY;
     bucketCount = 30;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
     startTime = today.getTime() - (bucketCount - 1) * bucketMs;
   } else {
-    bucketMs = 3600000;
+    bucketMs = HOUR;
     bucketCount = 24;
     startTime = now - bucketCount * bucketMs;
   }
@@ -1076,7 +1107,7 @@ export async function getUsageSeries({ period = "24h", provider = null, connecti
   }
 
   const rows = db.all(
-    `SELECT timestamp, promptTokens, completionTokens, tokens FROM usageHistory WHERE ${conditions.join(" AND ")}`,
+    `SELECT timestamp, provider, model, connectionId, apiKey, endpoint, promptTokens, completionTokens, cost, status, tokens FROM usageHistory WHERE ${conditions.join(" AND ")}`,
     params,
   );
 
@@ -1087,6 +1118,8 @@ export async function getUsageSeries({ period = "24h", provider = null, connecti
     completionTokens: 0,
     cachedTokens: 0,
     cachedWriteTokens: 0,
+    memoryTokens: 0,
+    memoryRequests: 0,
     requests: 0,
   }));
   const endTime = startTime + bucketCount * bucketMs;
@@ -1096,12 +1129,20 @@ export async function getUsageSeries({ period = "24h", provider = null, connecti
     const idx = Math.min(Math.floor((t - startTime) / bucketMs), bucketCount - 1);
     const b = buckets[idx];
     const raw = parseJson(r.tokens, {}) || {};
+    const rowTokens =
+      (r.promptTokens || raw.prompt_tokens || raw.input_tokens || 0) +
+      (r.completionTokens || raw.completion_tokens || raw.output_tokens || 0) +
+      cachedWriteTokens(raw);
     b.promptTokens += r.promptTokens || raw.prompt_tokens || raw.input_tokens || 0;
     b.completionTokens += r.completionTokens || raw.completion_tokens || raw.output_tokens || 0;
     b.cachedTokens += cachedReadTokens(raw);
     b.cachedWriteTokens += cachedWriteTokens(raw);
-    b.tokens = b.promptTokens + b.completionTokens + b.cachedWriteTokens;
+    b.tokens += rowTokens;
     b.requests += 1;
+    if (typeof r.endpoint === "string" && r.endpoint.startsWith("memory")) {
+      b.memoryTokens += rowTokens;
+      b.memoryRequests += 1;
+    }
   }
   return buckets;
 }
