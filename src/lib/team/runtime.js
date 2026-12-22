@@ -264,6 +264,7 @@ export async function runTeamDialoguePrompt({
         skillId: stored.skillId || "none",
         appliedSkills: stored.appliedSkills || [],
         executionMode: stored.executionMode || "development",
+        teamMode: stored.teamMode,
       });
     } catch (err) {
       log("error", `team dialogue persist failed: ${err?.message || err}`);

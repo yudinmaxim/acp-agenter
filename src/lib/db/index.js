@@ -43,7 +43,7 @@ export {
 
 // ACP shadow transcripts
 export {
-  getAcpDialogueById, getAcpDialogues, upsertAcpDialogue, deleteAcpDialogue,
+  getAcpDialogueById, getAcpDialogues, upsertAcpDialogue, deleteAcpDialogue, setAcpDialogueTeamMode,
 } from "./repos/acpDialoguesRepo.js";
 
 // API keys

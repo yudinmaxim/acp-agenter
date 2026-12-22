@@ -35,20 +35,29 @@ export async function POST(request, { params }) {
     );
   }
 
-  // A dialogue with an agent team runs the orchestration runtime instead of
-  // the single-agent path: @mentions route the message, members get their
-  // own child sessions, and pending mail auto-wakes teammates. No roster in
-  // the DB yet → seed from the project's .acp-agenter/team.json if present.
+  // Team mode gate (same tri-state as the ACP server path): teamMode===false
+  // runs single-agent; undefined keeps legacy behaviour (a roster — DB or
+  // project file — turns the team runtime on); true requires a roster.
   const storedDialogue = await getAcpDialogueById(id).catch(() => null);
-  const { team, source: teamSource, error: teamFileError, path: teamFilePath } = await ensureTeamForDialogue({
-    dialogueId: id,
-    cwd: storedDialogue?.cwd || null,
-  });
-  if (teamSource === "file-error") {
-    return NextResponse.json(
-      { error: `project team file rejected (${teamFilePath || "team.json"}): ${teamFileError || "invalid config"}` },
-      { status: 400 },
-    );
+  let team = null;
+  if (storedDialogue?.teamMode !== false) {
+    const ensured = await ensureTeamForDialogue({
+      dialogueId: id,
+      cwd: storedDialogue?.cwd || null,
+    });
+    team = ensured.team;
+    if (ensured.source === "file-error") {
+      return NextResponse.json(
+        { error: `project team file rejected (${ensured.path}): ${ensured.error} — fix the file or turn team mode off` },
+        { status: 400 },
+      );
+    }
+    if (!team && storedDialogue?.teamMode === true) {
+      return NextResponse.json(
+        { error: "team mode is on but no roster is configured — set a team or turn team mode off" },
+        { status: 400 },
+      );
+    }
   }
 
   let prepared;

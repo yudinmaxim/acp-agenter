@@ -167,6 +167,10 @@ export async function upsertAcpDialogue(dialogue) {
       skillId: dialogue.skillId || "none",
       appliedSkills: dialogue.appliedSkills || [],
       executionMode: dialogue.executionMode || "development",
+      // Tri-state team switch: undefined = legacy (team runs when a roster
+      // exists), true = forced on, false = forced off. Only persisted when
+      // explicitly set so older writers cannot silently flip the mode.
+      ...(dialogue.teamMode !== undefined ? { teamMode: dialogue.teamMode === true } : {}),
     }),
     createdAt: existing?.createdAt || dialogue.createdAt || now,
     updatedAt: now,
@@ -182,4 +186,14 @@ export async function upsertAcpDialogue(dialogue) {
 export async function deleteAcpDialogue(id) {
   const db = await getAdapter();
   db.run("DELETE FROM acpDialogues WHERE id = ?", [id]);
+}
+
+/**
+ * Flip the per-dialogue team-mode switch. The roster itself is untouched —
+ * disabling only stops prompts from routing through the team runtime.
+ */
+export async function setAcpDialogueTeamMode(id, enabled) {
+  const stored = await getAcpDialogueById(id);
+  if (!stored) return null;
+  return upsertAcpDialogue({ ...stored, teamMode: enabled === true });
 }

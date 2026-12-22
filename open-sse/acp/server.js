@@ -381,6 +381,7 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
       skillIds: skillSlotsOf(dialogue),
       appliedSkills: dialogue.appliedSkills || [],
       executionMode: dialogue.executionMode || "development",
+      teamMode: dialogue.teamMode,
     };
     try {
       await upsertAcpDialogue(payload);
@@ -1185,12 +1186,31 @@ export function createAcpServer({ write, openChild, modelCatalog, modelOptions, 
     // cancel once the child is ready (see the check before session/prompt).
     const cancelSeqAtEntry = dialogue.cancelSeq || 0;
 
-    // Team dialogues bypass the single-child path entirely: prompts are
-    // routed to roster members, each on its own child session. With no
-    // roster in the DB, seed from the project's .acp-agenter/team.json.
-    const { team } = await ensureTeamForDialogue({ dialogueId: sessionId, cwd: dialogue.cwd });
-    if (team) {
-      return onTeamPrompt(id, dialogue, prompt, sessionId, team);
+    // teamMode can be toggled from the dashboard while this session is
+    // live; the in-memory dialogue is stale, so refresh the flag from the
+    // store on every prompt (one cheap SQLite read).
+    const storedTeamMode = await getAcpDialogueById(sessionId)
+      .then((d) => d?.teamMode)
+      .catch(() => undefined);
+    if (storedTeamMode !== undefined) dialogue.teamMode = storedTeamMode;
+
+    // Team mode gate: teamMode===false always runs single-agent; undefined
+    // keeps legacy behaviour (a roster — DB or project file — turns the
+    // team runtime on); true requires a roster and errors clearly without.
+    if (dialogue.teamMode !== false) {
+      const { team, source: teamSource, error: teamFileError, path: teamFilePath } =
+        await ensureTeamForDialogue({ dialogueId: sessionId, cwd: dialogue.cwd });
+      if (team) {
+        return onTeamPrompt(id, dialogue, prompt, sessionId, team);
+      }
+      if (teamSource === "file-error") {
+        return fail(id, INVALID_PARAMS,
+          `project team file rejected (${teamFilePath || "team.json"}): ${teamFileError || "invalid"} — fix the file or turn team mode off`);
+      }
+      if (dialogue.teamMode === true) {
+        return fail(id, INVALID_PARAMS,
+          "team mode is on but no roster is configured — set a team or turn team mode off");
+      }
     }
 
     try {

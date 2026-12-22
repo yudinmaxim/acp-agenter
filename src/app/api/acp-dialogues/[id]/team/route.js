@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getTeamByDialogueId, upsertTeam, deleteTeam } from "@/lib/db/repos/teamRepo.js";
-import { getAcpDialogueById } from "@/lib/db/repos/acpDialoguesRepo.js";
+import { getAcpDialogueById, setAcpDialogueTeamMode } from "@/lib/db/repos/acpDialoguesRepo.js";
 import { ensureTeamForDialogue, resyncTeamFromFile, loadTeamFileConfig } from "@/lib/team/projectFile.js";
 
 export const dynamic = "force-dynamic";
@@ -18,12 +18,13 @@ async function dialogueCwd(id) {
 export async function GET(_request, { params }) {
   const { id } = await params;
   try {
-    const cwd = await dialogueCwd(id);
-    const { team, source, path: filePath, error } = await ensureTeamForDialogue({ dialogueId: id, cwd });
-    const fileConfig = cwd ? loadTeamFileConfig(cwd) : null;
+    const stored = await getAcpDialogueById(id).catch(() => null);
+    const { team, source, path: filePath, error } = await ensureTeamForDialogue({ dialogueId: id, cwd: stored?.cwd || null });
+    const fileConfig = stored?.cwd ? loadTeamFileConfig(stored.cwd) : null;
     return NextResponse.json({
       team,
       source,
+      teamMode: stored?.teamMode === undefined ? null : stored.teamMode === true,
       file: fileConfig && !fileConfig.error
         ? { path: fileConfig.path, name: fileConfig.config.name || null, lead: fileConfig.config.lead || null, members: fileConfig.config.roster.length }
         : fileConfig?.error ? { path: fileConfig.path, error: fileConfig.error } : null,
@@ -52,7 +53,10 @@ export async function PUT(request, { params }) {
       roster: body?.roster,
       plan: body?.plan ?? null,
     });
-    return NextResponse.json({ team });
+    // Saving a roster means the user wants the team runtime — flip the
+    // per-dialogue switch on explicitly.
+    await setAcpDialogueTeamMode(id, true).catch(() => null);
+    return NextResponse.json({ team, teamMode: true });
   } catch (err) {
     return NextResponse.json({ error: String(err?.message || err) }, { status: 400 });
   }
@@ -74,14 +78,38 @@ export async function POST(_request, { params }) {
   }
 }
 
-// DELETE /api/acp-dialogues/<id>/team — remove the team and its stores.
-// The next prompt re-seeds from the project file if one exists.
+// PATCH /api/acp-dialogues/<id>/team — toggle team mode without touching
+// the roster. Body: { enabled: boolean }. Prompts route through the team
+// runtime only while the switch is on (or unset with a roster present).
+export async function PATCH(request, { params }) {
+  const { id } = await params;
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+  if (typeof body?.enabled !== "boolean") {
+    return NextResponse.json({ error: "enabled must be a boolean" }, { status: 400 });
+  }
+  try {
+    const dialogue = await setAcpDialogueTeamMode(id, body.enabled);
+    if (!dialogue) return NextResponse.json({ error: "dialogue not found" }, { status: 404 });
+    return NextResponse.json({ ok: true, teamMode: body.enabled });
+  } catch (err) {
+    return NextResponse.json({ error: String(err?.message || err) }, { status: 500 });
+  }
+}
+
+// DELETE /api/acp-dialogues/<id>/team — remove the team and its stores,
+// and turn team mode off. Re-enable later via PATCH or a new roster.
 export async function DELETE(_request, { params }) {
   const { id } = await params;
   try {
     const team = await getTeamByDialogueId(id);
     if (team) await deleteTeam(team.id);
-    return NextResponse.json({ ok: true });
+    await setAcpDialogueTeamMode(id, false).catch(() => null);
+    return NextResponse.json({ ok: true, teamMode: false });
   } catch (err) {
     return NextResponse.json({ error: String(err?.message || err) }, { status: 500 });
   }

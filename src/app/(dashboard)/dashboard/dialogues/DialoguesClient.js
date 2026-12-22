@@ -266,7 +266,7 @@ export default function DialoguesClient() {
         const data = await res.json();
         if (!cancelled && res.ok) {
           setTeam(data.team || null);
-          setTeamMeta({ source: data.source || null, file: data.file || null, error: data.error || null });
+          setTeamMeta({ source: data.source || null, file: data.file || null, error: data.error || null, teamMode: data.teamMode ?? null });
         }
       } catch { /* team is optional */ }
     })();
@@ -351,10 +351,37 @@ export default function DialoguesClient() {
   }
   const showWorking = Boolean(pendingForDialogue && !streamingText);
 
+  // Effective team mode: explicit flag wins; unset means "auto" — the team
+  // runtime runs whenever a roster exists (legacy behaviour).
+  const teamModeOn = teamMeta?.teamMode === true
+    || (teamMeta?.teamMode == null && Boolean(team?.roster?.length));
+
+  const toggleTeamMode = async () => {
+    if (!dialogue?.id || teamSaving) return;
+    const next = !teamModeOn;
+    setTeamSaving(true);
+    setTeamError("");
+    try {
+      const res = await fetch(`/api/acp-dialogues/${encodeURIComponent(dialogue.id)}/team`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: next }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      setTeamMeta((p) => ({ ...(p || {}), teamMode: next }));
+      setReloadToken((n) => n + 1);
+    } catch (err) {
+      setTeamError(String(err?.message || err));
+    } finally {
+      setTeamSaving(false);
+    }
+  };
+
   // Team dialogues route through the orchestration runtime: the dialogue's
   // own provider badge is irrelevant, member providers are validated
   // server-side per prompt.
-  const isTeamDialogue = Boolean(team?.roster?.length);
+  const isTeamDialogue = Boolean(team?.roster?.length) && teamModeOn;
   let promptDisabledReason = "";
   if (isTeamDialogue) {
     if (!team.roster.length) promptDisabledReason = "Team roster is empty";
@@ -829,6 +856,15 @@ export default function DialoguesClient() {
                         </span>
                       ))}
                       <span className="ml-auto flex items-center gap-1">
+                        <Button
+                          variant={teamModeOn ? "secondary" : "ghost"}
+                          size="sm"
+                          onClick={toggleTeamMode}
+                          loading={teamSaving}
+                          title={teamModeOn ? "Team mode on — prompts orchestrate the roster. Click to run single-agent." : "Team mode off — prompts go to the dialogue's own agent. Click to orchestrate the roster."}
+                        >
+                          mode: {teamModeOn ? "on" : "off"}
+                        </Button>
                         {teamMeta?.file && !teamMeta.file.error && (
                           <Button variant="ghost" size="sm" onClick={resyncTeam} loading={teamSaving} title={teamMeta.file.path || ".acp-agenter/team.json"}>
                             sync file
@@ -853,6 +889,15 @@ export default function DialoguesClient() {
                           create team
                         </Button>
                       )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={toggleTeamMode}
+                        loading={teamSaving}
+                        title="Toggle team mode for this dialogue"
+                      >
+                        mode: {teamModeOn ? "on" : "off"}
+                      </Button>
                     </div>
                   )}
                   {teamError && (
