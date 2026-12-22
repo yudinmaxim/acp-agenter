@@ -1,6 +1,6 @@
 # Memory + Coordinator — детальный план реализации
 
-Статус: **рефактор ребрендинга завершён** (`974507fc`) — возвращаемся к памяти. Выполнено: фаза A (`04efee1e`), пилот B (`21f1251c`), C1 MCP memory tools (`34e7ed3a`), C1.5 таксономия памяти (scopes/kinds, `meta`, decision- и structure-карточки), C2.5 project scanner (фоновая карта проекта → `kind=structure`, digest-инъекция), C2 vector search (embeddings через существующий embeddings router, гибрид vector∪FTS, переиндексация из `/dashboard/memory`). Решение по хранению: центральная БД остаётся источником истины; per-project `.acp-agenter/` — возможный будущий экспорт (обсуждалось, отложено). Следующая фаза: C4 LLM-координатор (v1 hybrid C3 уже работает: embeddings-search по сырому промпту → `[Relevant memory]` без LLM, настройки в `/dashboard/memory`). `code_lookup`/symbol index — после C2; частично закрыт внешним `sqlang` MCP (tree-sitter syntax rows, `query`/`mutate`), который роутер инжектит в ACP-сессии вместе с memory и host-runner — все три built-in MCP имеют dashboard-тоглы (`settings.acpBuiltinMcp`, default on) на `/dashboard/mcp-servers`. Базируется на:
+Статус: **рефактор ребрендинга завершён** (`974507fc`) — память активно развивается. Выполнено: фаза A (`04efee1e`), пилот B (`21f1251c`), C1 MCP memory tools (`34e7ed3a`), C1.5 таксономия памяти (scopes/kinds, `meta`, decision- и structure-карточки), C2.5 project scanner (фоновая карта проекта → `kind=structure`, digest-инъекция), **C2 vector search** (`74b821a4`, гибрид vector∪FTS через роутер эмбеддингов, переиндексация из `/dashboard/memory`) и **C3 hybrid recall** (`1e6cda8d`, `[Relevant memory]` по сырому промпту без LLM, кэш на dialogue). Решение по хранению: центральная БД остаётся источником истины; per-project `.acp-agenter/` — возможный будущий экспорт (обсуждалось, отложено). Дальнейший приоритет — не «догонять C2/C3», а практики из сверки с MemOS (§3.7): жёсткий дедлайн recall с механическим fallback, provenance/version карточек, инструмент коррекции, owner/profile для синхронизации истории между машинами. C4 LLM-координатор остаётся опциональным: сначала измерить, хватает ли hybrid. `code_lookup`/symbol index частично закрыт внешним `sqlang` MCP (tree-sitter syntax rows, `query`/`mutate`), который роутер инжектит в ACP-сессии вместе с memory и host-runner — все три built-in MCP имеют dashboard-тоглы (`settings.acpBuiltinMcp`, default on) на `/dashboard/mcp-servers`. Сверка с MemOS (MemTensor/MemOS, Apache-2.0) сделана 2026-12-17 по README, paper abstract и README локального плагина; их SQLite-схема не разбиралась. Базируется на:
 - `docs/ACP-SYNC-RESEARCH-REPORT.md` (факты по ACP-синхронизации и памяти)
 - Закоммиченный пилот: `04efee1e` (фаза A, hardening) + `21f1251c` (фаза B, projectMemory)
 - Обсуждение архитектуры: координатор-модель + MCP для рабочего агента + graceful degradation
@@ -133,6 +133,7 @@
 | `memory_search` | `query`, `project?`, `limit?` | `searchMemory` (FTS + позже vector) | нет |
 | `memory_remember` | `kind`, `title`, `content`, `project?`, decision-поля (`options/chosen/rationale/consequences/decisionStatus`) | `addMemory` (+ `meta` для decision) | запись под `source=agent`; approval-политика — в бэклоге |
 | `memory_digest` | `project` | `getMemoryDigest` | нет |
+| `memory_correct` (планируется, C5) | `id`, `instruction` | применять правку/замену существующей карточки вместо создания дубля (аналог feedback & correction в MemOS) | запись под `source=agent`, redaction |
 
 **Регистрация:** в `onSessionNew` и `openChild` при park/restart — **добавлять** наш memory-MCP к `mcpServers` из params (не заменять! Zed может передать свои). Дедупликация по имени сервера.
 
@@ -249,6 +250,30 @@ memory.embeddingModel        = ""            # для 3.2, независим о
   expand content, add/archive/delete, digest preview, rescan structure.
 - ❌ Настройки: coordinatorModel, embeddingModel, searchTopK — рядом с acpPermissions.
 
+### 3.7. Сверка с MemOS: что берём, что не берём (2026-12-17)
+
+MemOS (MemTensor/MemOS, Apache-2.0) решает ту же задачу на уровне *отдельного
+memory-сервиса/плагина для агентов*; мы решаем её внутри ACP-шлюза. Идеи совпадают
+(память как управляемый ресурс, MCP tools, гибрид retrieval, фоновые задачи),
+но копировать их runtime нецелесообразно. Берём только практики, которые
+усиливают наш путь и не добавляют второй слой памяти:
+
+| Практика MemOS | Наше решение | Куда |
+|---|---|---|
+| Один абсолютный дедлайн на recall `min(recallTimeoutMs, 3000)` и детерминированный `safeCutoff` по ранженным кандидатам при таймауте/битом JSON | Добавить `memoryRecallTimeoutMs` (по умолчанию 3000, максимум 3000) вокруг `buildRelevantMemoryBlock`; при таймауте — fallback на уже посчитанный FTS-результат, а не пустота/пауза. `embedTexts` сейчас не имеет таймаута, и медленный провайдер может задерживать ход | C4/C5, `relevantMemory.js`, тест на таймаут |
+| `MemCube` = содержимое + provenance + versioning; кубы компонуются/мигрируются/сливаются | Расширить `meta` карточек полями `source`, `sourceRef` (уже есть у turn), `version`, `supersedes`. Это дешёвая база для дедупликации и разрешения конфликтов при синхронизации истории между машинами | C5 + бэклог «Работа с проектами из веб-интерфейса…» |
+| Natural-language feedback & correction | MCP tool `memory_correct(id, instruction)` + API `POST /api/project-memory/correct`; правит существующую карточку вместо создания дубля. Снижает мусор в project-памяти | C5, `mcpServer.js`, `/api/project-memory/*` |
+| Capture/relation/intent/summaries/embeddings в фоне; следующий turn никогда не ждёт предыдущую очередь | Уже соблюдено для embed-on-write (C2); зафиксировать как явный инвариант в матрице деградации и тестах, чтобы регрессия не вернулась | матрица деградации, тесты C2 |
+| Память привязана к `profileId`, а не к сессии | Для «телефон → ноутбук → один проект» ввести явного владельца памяти/диалога (`projectRoot` + owner) вместо привязки к браузеру/`x-session-id`. Решение о формате — вместе с синхронизацией истории | бэклог multi-machine, C5 |
+| Бенчмарки LoCoMo / LongMemEval / OmniMemEval | Не тащим их evaluation-код и не верим цифрам из чужого README; фиксируем наш baseline 5/8 на парафразах как регрессионный тест и меряем C2/C3 против него. Внешние бенчмарки — опциональный ориентир | C5, тесты recall |
+
+**Не берём осознанно:** Neo4j + Qdrant (наш SQLite FTS5 + brute-force на
+пилотных объёмах проще и уже встроен), их Viewer (у нас `/dashboard/memory`),
+инсталляторы и lock-политику плагинов, слой L1→L2→L3→Skills и «LLM as kernel»
+(наши decision/structure-карточки — лёгкий аналог), а также MemOS как зависимость
+— он добавил бы второй memory runtime рядом с нашим. Лицензия MemOS Apache-2.0:
+при прямом заимствовании кода сохраняем NOTICE/атрибуцию; мы берём только идеи.
+
 Отдельно рассматривался **MCP→LSP proxy** (общие language server'ы на проект,
 доступ агентам через MCP-tools вместо персональных LSP у каждого агента).
 Инфраструктурно реализуемо по образцу memory MCP (`/api/mcp-proxy/<id>` +
@@ -263,6 +288,7 @@ memory.embeddingModel        = ""            # для 3.2, независим о
 | `coordinatorModel` не задан | нет `[Relevant memory]`, digest+MCP работают |
 | Координатор timeout/error/невалидный JSON | ход без обогащения, warning в лог |
 | Embedding provider down | `addMemory` пишет без vector, search → FTS-only |
+| Recall (C3/C4) уперся в `memoryRecallTimeoutMs` | блок `[Relevant memory]` строится из уже доступных FTS-кандидатов, ход не ждёт; пустота допустима только если кандидатов нет |
 | MCP memory endpoint down | child просто не получает tools; агент работает без них |
 | `memory_remember` запрещён политикой | tool возвращает ошибку-результат (не throw) |
 | projectMemory DB ошибка | harvest/digest/search fail-open (уже) |
@@ -296,13 +322,28 @@ memory.embeddingModel        = ""            # для 3.2, независим о
 2. Кэш по prompt-hash внутри сессии (не дублировать на каждый turn).
 3. Тесты: инъекция, пустой результат, embedding-down fallback.
 
-### Фаза C4 — Координатор v2 (LLM)
+### Фаза C4 — Координатор v2 (LLM, опционально)
 1. `coordinatorModel` setting + chatCore non-stream вызов.
 2. JSON-контракт + strict parsing + fallback.
 3. Бюджет латентности: timeout 4s, max_tokens 300.
 4. Тесты: mock chatCore, невалидный ответ, timeout.
+5. Из MemOS: один абсолютный дедлайн на recall `min(recallTimeoutMs, 3000)` для
+   `buildRelevantMemoryBlock`, при таймауте/битом JSON — детерминированный fallback
+   на FTS-кандидатов (`safeCutoff`-аналог), а не пустой блок.
 
-### Фаза C5 — Куратор + trim + UI (по результатам C1–C4)
+### Фаза C5 — Куратор + trim + UI + «память между машинами» (по результатам C1–C4)
+1. `memory_correct(id, instruction)` в MCP + `POST /api/project-memory/correct` —
+   правка карточки вместо дубля; редактирование `meta` тем же `secretRedaction`.
+2. Provenance/version в `meta`: `source`, `sourceRef`, `version`, `supersedes`
+   (аналог MemCube) — основа для дедупликации и конфликтов при синхронизации.
+3. Явный владелец памяти/диалога (`projectRoot` + owner/profile) вместо привязки
+   к браузерному `x-session-id`; связать с бэклогом веб-работы с проектами с телефона.
+4. Зафиксировать инвариант: фоновые capture/summary/embedding не блокируют
+   следующий turn (уже есть для embed-on-write в C2).
+5. Тесты: recall на зафиксированном наборе парафраз (baseline 5/8), коррекция,
+   version/supersedes, мобильный вьюпорт настроек памяти.
+6. Semantic trim ACP-контекста — только если C4 показал реальную пользу и упёрлись
+   в лимит child context.
 
 ## 6. Метрики успеха
 
@@ -328,6 +369,9 @@ memory.embeddingModel        = ""            # для 3.2, независим о
 | mcpServers union-совместимость | проверить все 3 варианта в acpBase; тест на Zed-servers |
 | Loopback-only memory endpoint | dashboardGuard LOCAL_ONLY уже покрывает `/api/acp/`? — проверить и добавить при необходимости |
 | Дубли harvest (thread) vs remember (agent) | sourceRef идемпотентность уже есть; different scope |
+| Recall без жёсткого дедлайна задерживает ACP-ход | `memoryRecallTimeoutMs` ≤3000 + детерминированный FTS-fallback (§3.7) |
+| Одна карточка правится сразу на двух машинах | `version`/`supersedes` + явный owner/profile; источник истины — центральная БД |
+| Дубли от `memory_remember` вместо исправления старой карточки | `memory_correct` + метрика дублей в digest |
 
 ## 8. Открытые вопросы
 
@@ -336,3 +380,6 @@ memory.embeddingModel        = ""            # для 3.2, независим о
 3. Нужен ли `kind=project` approval или auto-approve с redaction (уже на записи).
 4. Влияет ли digest-инъекция на token-бюджет маленьких моделей — измерить.
 5. Пересечение с `acpClientTools` bridge — не дублирует ли он функциональность MCP-tools.
+6. Нужен ли C4 (LLM-координатор) после hybrid C3 — сначала метрики MCP tools и латентности.
+7. Формат owner/profile для памяти и диалогов при работе с телефона/другой машины
+   (связано с бэклогом «Работа с проектами из веб-интерфейса…»).

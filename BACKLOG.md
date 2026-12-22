@@ -210,6 +210,8 @@
      только выбранный `cwd`.
   6. **Тесты/доки**: e2e на мобильном вьюпорте, тесты синхронизации истории, описание
      сценария «телефон → проект → агент → продолжить на ноутбуке».
+- Связано: `docs/MEMORY-COORDINATOR-PLAN.md` §3.7 — оттуда берём provenance/version
+  карточек и owner/profile, чтобы не изобретать формат синхронизации заново.
 - Зависимости: страница `/dashboard/onboarding` (карта настроек), `GET /api/host-runner/status`
   и `allowedRoots`, ACP WebSocket bridge, project memory/scanner, dashboard auth.
 - Риски: разрешение конфликтов при одновременной работе с двух машин; утечка путей/кредов
