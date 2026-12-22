@@ -172,7 +172,7 @@ bash scripts/e2e-stack.sh
 
 ## 11. Полезные файлы
 
-- `BACKLOG.md` — отложенные задачи и планы.
+- `.docs/BACKLOG.md` — отложенные задачи и планы (локально, не в git).
 - `FORK.md` — отличия форка от оригинала.
 - `host-runner/README.md` — документация hostrunner.
 - `docs/contanerization/` — compose-файлы.

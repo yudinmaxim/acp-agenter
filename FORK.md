@@ -35,7 +35,7 @@ fe74a7b9 feat(cursor): report plan quota for the current billing cycle
 не-ACP вариантов** — `cursor` (api2), `opencode`, `opencode-zen`,
 `opencode-go`, то есть эти модели доступны исключительно через ACP.
 
-Состояние работы и накопленные грабли: `STATUS.md`.
+Состояние работы и накопленные грабли: `.docs/STATUS.md` (локально, не в git).
 
 ### 1. Cursor ACP — провайдер `cursor-acp` (алиас `ca`)
 

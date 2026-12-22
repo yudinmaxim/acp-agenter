@@ -116,11 +116,7 @@ acp-bridge/dist/
 # Local test scratch deps
 tests/node_modules
 
-# ACP docs (override docs/* ignore)
-!docs/ACP-SERVER-SPEC.md
-!docs/ACP-HANDOFF.md
-!docs/ACP-JOURNAL.md
-!docs/MEMORY-COORDINATOR-PLAN.md
+# ACP docs moved to the local .docs/ directory (ignored above)
 
 # Python bytecode
 __pycache__/
